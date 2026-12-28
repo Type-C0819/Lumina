@@ -222,7 +222,7 @@ test('画风无图占位、编辑入库保留绑定、自动封面和手动更�
   await expect(page.locator('.studio-picker-trigger').first()).toContainText('雨后玻璃')
   await btn('作品画廊').click()
   for (const [n, id] of [1460, 1459].entries()) {
-    await btn('添加作品').click()
+    await page.getByRole('banner').getByRole('button', { name: '添加作品' }).click()
     await page.locator('.editor input[type=file]').setInputFiles(`samples/demo-${id}.webp`)
     await field('作品标题').fill(`雨后试色${n}`)
     await btn('从画风库选择').click()
