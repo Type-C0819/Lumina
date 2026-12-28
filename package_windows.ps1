@@ -1,7 +1,7 @@
 ﻿param(
     [string] $Python = 'python',
     [string] $OutputDir = '发布',
-    [string] $ZipPath = 'Lumina-朋友版.zip',
+    [string] $ZipPath = 'Lumina.zip',
     [switch] $IncludeDanbooru,
     [switch] $SkipUiBuild
 )
