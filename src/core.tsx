@@ -170,7 +170,7 @@ export function usePref<T>(key: string, initial: T) {
     }
   })
   useEffect(() => {
-    localStorage.setItem('lumina:' + key, JSON.stringify(value))
+    try {localStorage.setItem('lumina:' + key, JSON.stringify(value))}catch{window.dispatchEvent(new Event('lumina:storage-error'))}
   }, [value, key])
   return [value, set] as const
 }

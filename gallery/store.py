@@ -214,7 +214,7 @@ class Store:
         if not positive and not negative:
             raise HTTPException(422, "请填写正向或反向提示词")
         key = key or uuid.uuid4().hex
-        item = {"id": key, "name": name, "kind": kind, "positive_prompt": positive, "negative_prompt": negative, "aliases": aliases, "notes": notes, "updated_at": now()}
+        item = {"id": key, "name": name, "slot": data.get("slot", "positive_prompt"), "kind": kind, "positive_prompt": positive, "negative_prompt": negative, "aliases": aliases, "notes": notes, "updated_at": now()}
         with self.session(True) as db:
             exists = db.execute("SELECT 1 FROM personal_prompts WHERE id=?", (key,)).fetchone()
             if updating and exists is None:

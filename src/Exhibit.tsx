@@ -1,3 +1,4 @@
+import {Collect} from './assembly'
 import { useState, useEffect, useRef, type CSSProperties } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { CharacterTile } from './Albums'
@@ -322,7 +323,7 @@ export function Styles({
             <p>{s.prompt}</p>
             {s.negative_prompt && <p className="style-negative">反向：{s.negative_prompt}</p>}
             <footer>
-              <CopyButton title="复制风格提示词" label="复制画风" text={s.prompt} cls="subtle" />
+              <Collect title="画风与反向词加入组装器" fields={{style_prompt:s.prompt,negative_prompt:s.negative_prompt}}/><CopyButton title="复制风格提示词" label="复制画风" text={s.prompt} cls="subtle" />
               {s.negative_prompt && <CopyButton title="复制画风反向提示词" label="复制反向词" text={s.negative_prompt} cls="subtle" />}
               <button className="soft" onClick={() => reuse(s)}>
                 <CopyPlus />

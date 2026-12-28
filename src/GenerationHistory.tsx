@@ -1,3 +1,4 @@
+import {Collect} from './assembly'
 import { useEffect, useState, useRef } from 'react'
 import {
   Check,
@@ -250,6 +251,7 @@ export function GenerationHistory({
               <button className="subtle" onClick={() => reuse(current.fields, true)}>
                 复用参数
               </button>
+              <Collect fields={current.fields} title="全部加入组装器"/>
               {current.work_id ? (
                 <span className="history-saved">
                   <Check />
@@ -276,7 +278,7 @@ export function GenerationHistory({
                 ([key, name]) =>
                   current.fields[key] && (
                     <div key={key}>
-                      <b>{name}</b>
+                      <b>{name}<Collect selected={key} title={`${name}加入组装器`} fields={{[key]:current.fields[key]}}/></b>
                       <p>{current.fields[key]}</p>
                       <CopyButton title={`复制${name}提示词`} text={current.fields[key]} />
                     </div>

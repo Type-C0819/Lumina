@@ -62,7 +62,8 @@ import { Editor, type Draft } from './Editor'
 import { Viewer } from './Viewer'
 import { Preferences } from './Preferences'
 import { Generator, StylePresetForm } from './Generator'
-import { DictionaryProvider, Lexicon, appendPrompts } from './Lexicon'
+import {AssemblyProvider, merged, Collect,type Prompts} from './assembly'
+import { DictionaryProvider, Lexicon } from './Lexicon'
 import './style.css'
 import './panels.css'
 import './albums.css'
@@ -299,6 +300,11 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
     setStyle('')
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
+  function sendToStudio(fields:Prompts){
+    const patch=merged(generationDraft,fields)
+    if(!patch){notify('组合超过单段提示词 30,000 字符的上限');return false}
+    setGenerationDraft({...generationDraft,...patch});go(4);notify('已分别追加到生图工坊');return true
+  }
   function drawFrom(fields: Partial<Fields>) {
     setAlbum(null)
     reset()
@@ -355,7 +361,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
       focusSearch()
       return
     }
-    if (e.target instanceof HTMLInputElement) return
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return
     if (e.key === '/') {
       e.preventDefault()
       focusSearch()
@@ -462,7 +468,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
   }, [])
   return (
     <AppContext.Provider value={{ snapshot, refresh, notify, change, open, favorite, search }}>
-      <DictionaryProvider>
+      <AssemblyProvider send={sendToStudio}><DictionaryProvider>
         <MotionConfig reducedMotion={quiet ? 'always' : 'user'}>
           <div className={`app${quiet ? ' quiet' : ''}`}>
             <header className="site-header">
@@ -580,16 +586,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
                   transition={{ duration: 0.34, ease: 'easeOut' }}
                 >
                   {page === 3 ? (
-                    <Lexicon
-                      apply={(key, parts) => {
-                        const text = appendPrompts('', parts)
-                        if (text.length > 30000) {
-                          notify('组合超过单段提示词 30,000 字符的上限')
-                          return
-                        }
-                        edit({ prompts: { [key]: text } })
-                      }}
-                    />
+                    <Lexicon apply={sendToStudio}/>
                   ) : page === 4 ? (
                     <Generator snapshot={snapshot} draft={generationDraft} setDraft={setGenerationDraft} edit={edit} />
                   ) : (
@@ -777,6 +774,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
                           <div className="spread"><b>风格正向提示词</b><CopyButton text={selectedStyle.prompt} title="复制风格提示词" /></div>
                           <p>{selectedStyle.prompt}</p>
                           {selectedStyle.negative_prompt && <><div className="spread"><b>绑定的完整反向提示词</b><CopyButton text={selectedStyle.negative_prompt} title="复制画风反向提示词" /></div><p className="style-negative">{selectedStyle.negative_prompt}</p></>}
+                          <Collect fields={{style_prompt:selectedStyle.prompt,negative_prompt:selectedStyle.negative_prompt}} label="加入组装器"/>
                           <button className="primary" onClick={() => drawFrom({ style_name: selectedStyle.name, style_prompt: selectedStyle.prompt, negative_prompt: selectedStyle.negative_prompt || '' })}><WandSparkles />使用此画风生图</button>
                           {selectedStyle.id && <button className="soft" onClick={() => setStyleEditor({ style: selectedStyle })}><Plus />编辑画风预设</button>}
                         </div>
@@ -1014,7 +1012,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
             )}
           </div>
         </MotionConfig>
-      </DictionaryProvider>
+      </DictionaryProvider></AssemblyProvider>
     </AppContext.Provider>
   )
 }

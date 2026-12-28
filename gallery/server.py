@@ -42,6 +42,7 @@ class CharacterPreview(BaseModel):
 
 
 class PersonalPromptInput(BaseModel):
+    slot: Literal["positive_prompt", "style_prompt", "negative_prompt"] = "positive_prompt"
     name: str = Field(max_length=160)
     kind: str = Field("custom", max_length=24)
     positive_prompt: str = Field("", max_length=30000)

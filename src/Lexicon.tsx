@@ -1,3 +1,15 @@
+import {
+  useAssembly,
+  collect,
+  emptyMix,
+  materialize,
+  renderSlot,
+  slots,
+  type Mix,
+  type Piece,
+  type Prompts,
+} from './assembly'
+import { Modal, image, styleKey } from './core'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import {
@@ -70,75 +82,304 @@ type Term = {
 type Results = { total: number; items: Term[] }
 type Props = {
   target?: PromptField
-  apply: (key: PromptField, parts: string[]) => void
+  apply: (parts: Prompts) => void
+  shared?: boolean
   close?: () => void
 }
 const count = (n: number) => n.toLocaleString('en-US')
 const pageSize = 30
 const personalKinds = [
-  ['character', '原创角色'], ['pose', '姿势'], ['action', '动作'], ['scene', '场景'],
-  ['outfit', '服装'], ['expression', '表情'], ['prop', '道具'], ['custom', '其他'],
+  ['character', '原创角色'],
+  ['pose', '姿势'],
+  ['action', '动作'],
+  ['scene', '场景'],
+  ['outfit', '服装'],
+  ['expression', '表情'],
+  ['prop', '道具'],
+  ['custom', '其他'],
 ] as const
 type PersonalKind = (typeof personalKinds)[number][0]
-type PersonalPrompt = { id: string; name: string; kind: PersonalKind; positive_prompt: string; negative_prompt: string; aliases: string; notes: string }
-const emptyPersonal: Omit<PersonalPrompt, 'id'> = { name: '', kind: 'custom', positive_prompt: '', negative_prompt: '', aliases: '', notes: '' }
+type PersonalPrompt = {
+  slot?: PromptField
+  id: string
+  name: string
+  kind: PersonalKind
+  positive_prompt: string
+  negative_prompt: string
+  aliases: string
+  notes: string
+}
+const emptyPersonal: Omit<PersonalPrompt, 'id'> = {
+  name: '',
+  kind: 'custom',
+  positive_prompt: '',
+  negative_prompt: '',
+  aliases: '',
+  notes: '',
+}
 
-function PersonalLibrary({ target, apply }: { target?: PromptField; apply: Props['apply'] }) {
+function PersonalLibrary({
+  target,
+  add,
+  apply,
+}: {
+  target?: PromptField
+  add: (fields: Prompts, title: string) => void
+  apply: Props['apply']
+}) {
   const { notify } = useGallery()
   const [items, setItems] = useState<PersonalPrompt[]>([])
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState<PersonalPrompt | Omit<PersonalPrompt, 'id'> | null>(null)
   const [busy, setBusy] = useState(false)
   const load = async (q = query) => {
-    try { setItems(await api<PersonalPrompt[]>('personal-prompts?q=' + encodeURIComponent(q))) }
-    catch (e) { notify(errorText(e)) }
+    try {
+      setItems(await api<PersonalPrompt[]>('personal-prompts?q=' + encodeURIComponent(q)))
+    } catch (e) {
+      notify(errorText(e))
+    }
   }
-  useEffect(() => { const timer = setTimeout(() => void load(query), query ? 140 : 0); return () => clearTimeout(timer) }, [query])
+  useEffect(() => {
+    const timer = setTimeout(() => void load(query), query ? 140 : 0)
+    return () => clearTimeout(timer)
+  }, [query])
   async function save() {
     if (!draft || busy) return
     setBusy(true)
     try {
       const isEdit = 'id' in draft
-      await api(isEdit ? `personal-prompts/${draft.id}` : 'personal-prompts', draft, isEdit ? 'PUT' : 'POST')
+      await api(
+        isEdit ? `personal-prompts/${draft.id}` : 'personal-prompts',
+        draft,
+        isEdit ? 'PUT' : 'POST'
+      )
       setDraft(null)
       await load()
       notify(isEdit ? '词条已更新' : '已加入我的词库')
-    } catch (e) { notify(errorText(e)) } finally { setBusy(false) }
+    } catch (e) {
+      notify(errorText(e))
+    } finally {
+      setBusy(false)
+    }
   }
   async function remove(item: PersonalPrompt) {
     if (!window.confirm(`删除「${item.name}」？`)) return
-    try { await api(`personal-prompts/${item.id}`, undefined, 'DELETE'); await load(); notify('词条已删除') } catch (e) { notify(errorText(e)) }
+    try {
+      await api(`personal-prompts/${item.id}`, undefined, 'DELETE')
+      await load()
+      notify('词条已删除')
+    } catch (e) {
+      notify(errorText(e))
+    }
   }
-  const append = (field: PromptField, text: string) => { if (text.trim()) apply(field, [text.trim()]) }
+  function contents(item: PersonalPrompt) {
+    const key = item.slot || 'positive_prompt'
+    const fields: Prompts = { [key]: item.positive_prompt }
+    if (item.negative_prompt)
+      fields.negative_prompt = appendPrompts(fields.negative_prompt || '', [item.negative_prompt])
+    return fields
+  }
   return (
     <div className="personal-library">
       <div className="personal-toolbar">
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索我的角色、动作、姿势…" aria-label="搜索我的词库" />
-        <button className="primary" onClick={() => setDraft({ ...emptyPersonal })}><Plus />新增词条</button>
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="搜索我的角色、动作、姿势…"
+          aria-label="搜索我的词库"
+        />
+        <button className="primary" onClick={() => setDraft({ ...emptyPersonal })}>
+          <Plus />
+          新增词条
+        </button>
       </div>
       {draft && (
-        <form className="personal-form" onSubmit={(e) => { e.preventDefault(); void save() }}>
-          <div className="spread"><h3>{'id' in draft ? '编辑词条' : '新增我的词条'}</h3><button type="button" className="icon" onClick={() => setDraft(null)}><X /></button></div>
-          <div className="personal-form-grid">
-            <label>名称<input required maxLength={160} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：原创角色名 / 回眸动作" /></label>
-            <label>分类<select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as PersonalKind })}>{personalKinds.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-          </div>
-          <label>正向提示词<textarea rows={3} maxLength={30000} value={draft.positive_prompt} onChange={(e) => setDraft({ ...draft, positive_prompt: e.target.value })} /></label>
-          <label>反向提示词<textarea rows={3} maxLength={30000} value={draft.negative_prompt} onChange={(e) => setDraft({ ...draft, negative_prompt: e.target.value })} /></label>
-          <label>别名<input maxLength={1000} value={draft.aliases} onChange={(e) => setDraft({ ...draft, aliases: e.target.value })} placeholder="可选，用逗号分隔" /></label>
-          <label>备注<textarea rows={2} maxLength={4000} value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} /></label>
-          <button className="primary" disabled={busy}>{busy ? '保存中…' : '保存到我的词库'}</button>
-        </form>
+        <Modal
+          cls="entry-dialog"
+          label={'id' in draft ? '编辑词条' : '新增词条'}
+          close={() => setDraft(null)}
+        >
+          <form
+            className="personal-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void save()
+            }}
+          >
+            <div className="spread">
+              <h3>{'id' in draft ? '编辑词条' : '新增我的词条'}</h3>
+              <button type="button" className="icon" onClick={() => setDraft(null)}>
+                <X />
+              </button>
+            </div>
+            <div className="personal-form-grid">
+              <label>
+                名称
+                <input
+                  required
+                  maxLength={160}
+                  value={draft.name}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  placeholder="例如：原创角色名 / 回眸动作"
+                />
+              </label>
+              <label>
+                分类
+                <select
+                  value={draft.kind}
+                  onChange={(e) => setDraft({ ...draft, kind: e.target.value as PersonalKind })}
+                >
+                  {personalKinds.map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="entry-slot">
+              默认组装位置
+              <div>
+                {slots.map((k) => (
+                  <button
+                    type="button"
+                    key={k}
+                    aria-pressed={k === (draft.slot || 'positive_prompt')}
+                    onClick={() => setDraft({ ...draft, slot: k })}
+                  >
+                    {targets[k]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label>
+              正向提示词
+              <textarea
+                rows={3}
+                maxLength={30000}
+                value={draft.positive_prompt}
+                onChange={(e) => setDraft({ ...draft, positive_prompt: e.target.value })}
+              />
+            </label>
+            <label>
+              反向提示词
+              <textarea
+                rows={3}
+                maxLength={30000}
+                value={draft.negative_prompt}
+                onChange={(e) => setDraft({ ...draft, negative_prompt: e.target.value })}
+              />
+            </label>
+            <label>
+              别名
+              <input
+                maxLength={1000}
+                value={draft.aliases}
+                onChange={(e) => setDraft({ ...draft, aliases: e.target.value })}
+                placeholder="可选，用逗号分隔"
+              />
+            </label>
+            <label>
+              备注
+              <textarea
+                rows={2}
+                maxLength={4000}
+                value={draft.notes}
+                onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+              />
+            </label>
+            <div className="entry-actions">
+              <button type="button" className="soft" onClick={() => setDraft(null)}>
+                取消
+              </button>
+              <button className="primary" disabled={busy}>
+                {busy ? '保存中…' : '保存到我的词库'}
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
-      {items.length ? <div className="personal-list">{items.map((item) => (
-        <article className="personal-item" key={item.id}>
-          <div className="spread"><div><b>{item.name}</b><small>{personalKinds.find(([key]) => key === item.kind)?.[1]}{item.aliases ? ` · ${item.aliases}` : ''}</small></div><span className="personal-item-actions"><button className="icon" title="编辑" onClick={() => setDraft(item)}><Pencil /></button><button className="icon red" title="删除" onClick={() => void remove(item)}><Trash2 /></button></span></div>
-          {item.positive_prompt && <p>{item.positive_prompt}</p>}
-          {item.negative_prompt && <p className="personal-negative">负面：{item.negative_prompt}</p>}
-          {item.notes && <small>{item.notes}</small>}
-          {target ? <button className="soft" onClick={() => append(target, target === 'negative_prompt' ? item.negative_prompt || item.positive_prompt : item.positive_prompt || item.negative_prompt)}><CirclePlus />追加到{targets[target]}提示词</button> : <div className="personal-insert">{item.positive_prompt && <button className="soft" onClick={() => append('positive_prompt', item.positive_prompt)}><CirclePlus />正面</button>}{item.negative_prompt && <button className="soft" onClick={() => append('negative_prompt', item.negative_prompt)}><CirclePlus />负面</button>}</div>}
-        </article>
-      ))}</div> : <div className="dict-message"><BookMarked /><p>{query ? '没有匹配的自定义词条' : '这里还没有词条。把常用角色、姿势、动作或场景保存下来吧。'}</p></div>}
+      {items.length ? (
+        <div className="personal-list">
+          {items.map((item) => (
+            <article className="personal-item" key={item.id}>
+              <div className="spread">
+                <div>
+                  <b>{item.name}</b>
+                  <small>
+                    {personalKinds.find(([key]) => key === item.kind)?.[1]}
+                    {item.aliases ? ` · ${item.aliases}` : ''}
+                  </small>
+                </div>
+                <span className="personal-item-actions">
+                  <button className="icon" title="编辑" onClick={() => setDraft(item)}>
+                    <Pencil />
+                  </button>
+                  <button className="icon red" title="删除" onClick={() => void remove(item)}>
+                    <Trash2 />
+                  </button>
+                </span>
+              </div>
+              {item.positive_prompt && <p>{item.positive_prompt}</p>}
+              {item.negative_prompt && <p className="personal-negative">负面：{item.negative_prompt}</p>}
+              {item.notes && <small>{item.notes}</small>}
+              <div className="personal-insert">
+                <button className="soft" onClick={() => add(contents(item), item.name)}>
+                  <CirclePlus />
+                  加入组合
+                </button>
+                <select
+                  aria-label="指定加入槽位"
+                  value=""
+                  onChange={(e) => {
+                    const slot = e.target.value as PromptField
+                    add(
+                      {
+                        [slot]:
+                          (slot === 'negative_prompt' ? item.negative_prompt : item.positive_prompt) ||
+                          item.positive_prompt ||
+                          item.negative_prompt,
+                      },
+                      item.name
+                    )
+                  }}
+                >
+                  <option disabled value="">
+                    指定槽位
+                  </option>
+                  {slots.map((s) => (
+                    <option key={s} value={s}>
+                      {targets[s]}
+                    </option>
+                  ))}
+                </select>
+                {target && (
+                  <button
+                    className="link"
+                    onClick={() =>
+                      apply({
+                        [target]:
+                          (target === 'negative_prompt' ? item.negative_prompt : item.positive_prompt) ||
+                          item.positive_prompt ||
+                          item.negative_prompt,
+                      })
+                    }
+                  >
+                    直接追加到{targets[target]}
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div className="dict-message">
+          <BookMarked />
+          <p>
+            {query ? '没有匹配的自定义词条' : '这里还没有词条。把常用角色、姿势、动作或场景保存下来吧。'}
+          </p>
+        </div>
+      )}
     </div>
   )
 }
@@ -147,8 +388,6 @@ const adultCount = (info: Info) => Object.values(info.adult_sections).reduce((a,
 // Keep bookmarks in sync between the main dictionary and a nested editor picker.
 function useDictionary() {
   const [saved, setSaved] = usePref<string[]>('bookmarks', [])
-  const [nai, setNai] = usePref('naiFormat', false)
-  const [basket, setBasket] = useState<Term[]>([])
   const [info, setInfo] = useState<Info>()
   const [loading, setLoading] = useState(false)
   const [failure, setFailure] = useState('')
@@ -168,31 +407,53 @@ function useDictionary() {
       setLoading(false)
     }
   }
-  return { saved, setSaved, nai, setNai, basket, setBasket, info, loading, failure, load }
+  return { saved, setSaved, info, loading, failure, load }
 }
 const DictionaryContext = createContext<ReturnType<typeof useDictionary>>(null!)
 export function DictionaryProvider({ children }: { children: ReactNode }) {
   return <DictionaryContext.Provider value={useDictionary()}>{children}</DictionaryContext.Provider>
 }
 
-function output(item: Term, nai: boolean) {
-  if (!nai || item.kind === 'book') return item.prompt
-  if (item.kind === 'artist') return `artist:${item.prompt}`
-  // Keep emoticons like ^_^ and o_o intact.
-  return item.prompt.length <= 3
-    ? item.prompt
-    : item.prompt.replace(/(?<=[\p{L}\d)])_(?=[\p{L}\d(])/gu, ' ')
-}
-export function appendPrompts(original: string, parts: string[]) {
-  let text = original
-  const seen = new Set(original.split(/[,，\n]/).map((s) => s.trim()))
-  for (const part of parts) {
-    if (!part.trim() || seen.has(part.trim()) || text.trim() === part.trim()) continue
-    if (text.trim()) text += /[,，]\s*$/.test(text) ? (/\s$/.test(text) ? '' : ' ') : ', '
-    text += part
-    seen.add(part.trim())
-  }
-  return text
+export { appendPrompts } from './assembly'
+import { appendPrompts } from './assembly'
+function StyleLibrary({ add }: { add: (fields: Prompts, title: string) => void }) {
+  const { snapshot } = useGallery()
+  const [q, filter] = useState('')
+  const styles = (snapshot.styles ?? []).filter((s) =>
+    `${s.name} ${s.prompt} ${s.negative_prompt || ''}`.toLowerCase().includes(q.trim().toLowerCase())
+  )
+  return (
+    <div className="personal-library">
+      <div className="personal-toolbar">
+        <input
+          aria-label="搜索我的画风"
+          placeholder="搜索画风名称、正向或反向词…"
+          value={q}
+          onChange={(e) => filter(e.target.value)}
+        />
+      </div>
+      <div className="personal-list">
+        {styles.map((s) => (
+          <article className="personal-item" key={styleKey(s)}>
+            <div className="style-row">
+              {s.works?.length ? <img alt="" src={image(s.works[0])} /> : <Palette />}
+              <b>{s.name}</b>
+            </div>
+            <p>{s.prompt}</p>
+            {s.negative_prompt && <p className="personal-negative">反向：{s.negative_prompt}</p>}
+            <button
+              className="soft"
+              onClick={() => add({ style_prompt: s.prompt, negative_prompt: s.negative_prompt }, s.name)}
+            >
+              <Plus />
+              加入组合
+            </button>
+          </article>
+        ))}
+      </div>
+      {!styles.length && <p>没有匹配的画风。可先到画风库保存一套预设。</p>}
+    </div>
+  )
 }
 
 function CategoryMenu({
@@ -255,23 +516,29 @@ function CategoryMenu({
 }
 
 function Composer({
-  selected,
+  mix,
+  field,
+  setField,
+  shared,
   toggle,
   move,
   clear,
   apply,
   target,
 }: Props & {
-  selected: Term[]
-  toggle: (t: Term) => void
+  mix: Mix
+  field: PromptField
+  setField: (key: PromptField) => void
+  toggle: (t: Piece) => void
   move: (index: number, delta: number) => void
   clear: () => void
 }) {
-  const [field, setField] = useState<PromptField>(target || 'positive_prompt')
+  const selected = mix[field]
   const [expanded, expand] = useState(false)
-  const { nai, setNai } = useContext(DictionaryContext)
-  const parts = selected.map((t) => output(t, nai))
-  const value = appendPrompts('', parts)
+  const assembly = useAssembly()
+  const { nai, setNai } = assembly
+  const value = renderSlot(selected, nai)
+  const ready = slots.filter((k) => mix[k].length)
   const [confirm, setConfirm] = useState(false)
   useEffect(() => {
     if (!confirm) return
@@ -283,7 +550,7 @@ function Composer({
       <div className="compose-head spread">
         <h3>
           <Layers />
-          提示词组合 <small>{selected.length}</small>
+          提示词组合 <small>{slots.reduce((n, k) => n + mix[k].length, 0)}</small>
         </h3>
         {selected.length > 0 && (
           <button
@@ -304,6 +571,13 @@ function Composer({
         </button>
       </div>
       <div className="compose-inside">
+        <div className="dict-toggle slot-switch">
+          {slots.map((k) => (
+            <button key={k} aria-pressed={field === k} onClick={() => setField(k)}>
+              {targets[k]} {mix[k].length}
+            </button>
+          ))}
+        </div>
         {selected.length ? (
           <div className="combo-chips">
             {selected.map((t, i) => (
@@ -363,43 +637,62 @@ function Composer({
             {value}
           </div>
         )}
-        {!target && (
-          <div className="dict-toggle target-toggle">
-            {(Object.keys(targets) as PromptField[]).map((k) => (
-              <button key={k} aria-pressed={field === k} onClick={() => setField(k)}>
-                {targets[k]}
-              </button>
-            ))}
+        {target && !shared && (
+          <div className="pick-bridge">
+            <button
+              onClick={() => apply(materialize(assembly.mix, nai))}
+              disabled={!slots.some((k) => assembly.mix[k].length)}
+            >
+              填入当前方案
+            </button>
+            <button disabled={!ready.length} onClick={() => assembly.add(materialize(mix, nai))}>
+              收进组装器
+            </button>
           </div>
         )}
       </div>
       <div className="compose-actions">
         <CopyButton cls="subtle" label="复制" title="复制组合" text={value} />
-        <button className="primary" disabled={!value} onClick={() => apply(field, parts)}>
-          {target ? (
-            <>
-              <Plus />
-              追加到{targets[field]}
-            </>
-          ) : (
-            <>
-              用于新作品
-              <ArrowUpRight />
-            </>
-          )}
+        <button
+          className="primary"
+          disabled={!ready.length && !shared}
+          onClick={() => apply(materialize(mix, nai))}
+        >
+          {shared
+            ? '完成组装'
+            : target
+              ? ready.length > 1
+                ? '分栏填入'
+                : `追加到${targets[ready[0] || field]}`
+              : '前往生图工坊'}
+          <ArrowUpRight />
         </button>
       </div>
     </aside>
   )
 }
 
-export function Lexicon({ target, apply, close }: Props) {
+export function Lexicon({ target, apply, close, shared }: Props) {
   const { notify, snapshot } = useGallery()
-  const { saved, setSaved, basket, setBasket, loading, info, load, failure } =
-    useContext(DictionaryContext)
-  const [local, setLocal] = useState<Term[]>([])
-  const selected = target ? local : basket
-  const setSelected = target ? setLocal : setBasket
+  const { saved, setSaved, loading, info, load, failure } = useContext(DictionaryContext)
+  const assembly = useAssembly()
+  // Modal lookups start with a clean selection: never inject the whole saved plan implicitly.
+  const [local, setLocal] = useState<Mix>(emptyMix),
+    [active, activate] = useState<PromptField>(target || 'positive_prompt')
+  const isolated = target && !shared
+  const mix = isolated ? local : assembly.mix,
+    setMix = isolated ? setLocal : assembly.setMix
+  const field = isolated ? active : assembly.field,
+    setField = isolated ? activate : assembly.focus
+  const selected = mix[field]
+  function setSelected(value: Piece[] | ((items: Piece[]) => Piece[])) {
+    setMix({ ...mix, [field]: typeof value === 'function' ? value(selected) : value })
+  }
+  function add(fields: Prompts, title: string) {
+    setMix(collect(mix, fields, title))
+    setField(slots.find((k) => fields[k]) || field)
+    notify('已加入提示词组合')
+  }
   const [scope, setScope] = useState<Source>('')
   const [section, setSection] = useState('')
   const [version, setVersion] = useState('')
@@ -409,7 +702,7 @@ export function Lexicon({ target, apply, close }: Props) {
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [menu, setMenu] = useState('')
-  const [personalTab, setPersonalTab] = useState(false)
+  const [personalTab, setPersonalTab] = useState<false | 'personal' | 'styles'>(false)
   const [detail, show] = useState('')
   const search = useRef<HTMLInputElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
@@ -426,7 +719,7 @@ export function Lexicon({ target, apply, close }: Props) {
     setQuery(value)
     setPage(0)
   }
-  function toggle(t: Term) {
+  function toggle(t: Piece) {
     setSelected((items) =>
       items.some((i) => i.uid === t.uid) ? items.filter((i) => i.uid !== t.uid) : [...items, t]
     )
@@ -515,7 +808,8 @@ export function Lexicon({ target, apply, close }: Props) {
       return
     }
     if (
-      (e.key === '/' && !(e.target instanceof HTMLInputElement)) ||
+      (e.key === '/' &&
+        !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) ||
       ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')
     ) {
       e.preventDefault()
@@ -537,7 +831,9 @@ export function Lexicon({ target, apply, close }: Props) {
         if (!hasTags && !['', 'saved', 'book', 'adult'].includes(key)) return null
         const amount =
           key === 'saved'
-            ? snapshot.work_mode ? undefined : saved.length
+            ? snapshot.work_mode
+              ? undefined
+              : saved.length
             : key === 'adult'
               ? info && adultCount(info)
               : !key
@@ -556,6 +852,19 @@ export function Lexicon({ target, apply, close }: Props) {
         )
       })}
     </div>
+  )
+  const composer = (
+    <Composer
+      mix={mix}
+      field={field}
+      setField={setField}
+      shared={shared}
+      target={target}
+      apply={apply}
+      clear={() => setSelected([])}
+      toggle={toggle}
+      move={move}
+    />
   )
   const sync = (
     <button
@@ -592,54 +901,79 @@ export function Lexicon({ target, apply, close }: Props) {
           {target && close && <Close close={close} />}
         </div>
         <div className="dict-library-tabs">
-          <button className={!personalTab ? 'active' : ''} onClick={() => setPersonalTab(false)}>公共法典</button>
-          <button className={personalTab ? 'active' : ''} onClick={() => setPersonalTab(true)}>我的词库</button>
+          <button className={!personalTab ? 'active' : ''} onClick={() => setPersonalTab(false)}>
+            公共法典
+          </button>
+          <button
+            className={personalTab === 'personal' ? 'active' : ''}
+            onClick={() => setPersonalTab('personal')}
+          >
+            我的词库
+          </button>
+          <button
+            className={personalTab === 'styles' ? 'active' : ''}
+            onClick={() => setPersonalTab('styles')}
+          >
+            我的画风
+          </button>
         </div>
-        {!personalTab && <div className="dict-search">
-          {pending ? <LoaderCircle className="spin" /> : <Search />}
-          <input
-            ref={search}
-            value={query}
-            maxLength={200}
-            onChange={(e) => term(e.target.value)}
-            aria-label="搜索提示词典"
-            placeholder="搜索中文、英文标签、角色别名或提示词…"
-          />
-          {query ? (
-            <button
-              className="icon"
-              aria-label="清空查词"
-              onClick={() => {
-                term('')
-                search.current?.focus()
-              }}
-            >
-              <X />
-            </button>
-          ) : (
-            <kbd>Ctrl K</kbd>
-          )}
-        </div>
-        }
+        {!personalTab && (
+          <div className="dict-search">
+            {pending ? <LoaderCircle className="spin" /> : <Search />}
+            <input
+              ref={search}
+              value={query}
+              maxLength={200}
+              onChange={(e) => term(e.target.value)}
+              aria-label="搜索提示词典"
+              placeholder="搜索中文、英文标签、角色别名或提示词…"
+            />
+            {query ? (
+              <button
+                className="icon"
+                aria-label="清空查词"
+                onClick={() => {
+                  term('')
+                  search.current?.focus()
+                }}
+              >
+                <X />
+              </button>
+            ) : (
+              <kbd>Ctrl K</kbd>
+            )}
+          </div>
+        )}
         {!personalTab && !target && (
           <div className="dict-examples">
             <span>试试</span>
-            {(hasTags ? ['动画画风', '蓝瞳', '初音未来', 'watercolor'] : ['动画画风', 'watercolor']).map((t) => (
-              <button
-                key={t}
-                onClick={() => {
-                  reset('')
-                  term(t)
-                }}
-              >
-                {t}
-              </button>
-            ))}
+            {(hasTags ? ['动画画风', '蓝瞳', '初音未来', 'watercolor'] : ['动画画风', 'watercolor']).map(
+              (t) => (
+                <button
+                  key={t}
+                  onClick={() => {
+                    reset('')
+                    term(t)
+                  }}
+                >
+                  {t}
+                </button>
+              )
+            )}
           </div>
         )}
         {!personalTab && !target && sync}
       </div>
-      {personalTab ? <PersonalLibrary target={target} apply={apply} /> : info ? (
+      {personalTab ? (
+        <div className="dict-workspace private-layout">
+          {personalTab === 'personal' ? (
+            <PersonalLibrary target={shared ? undefined : target} add={add} apply={apply} />
+          ) : (
+            <StyleLibrary add={add} />
+          )}
+          {composer}
+        </div>
+      ) : info ? (
         <div className="dict-workspace">
           <aside className="dict-sources dict-panel">{listing}</aside>
           <div className="dict-results dict-panel">
@@ -805,7 +1139,15 @@ export function Lexicon({ target, apply, close }: Props) {
                           {t.aliases && <small>别名：{t.aliases}</small>}
                           <div tabIndex={0}>{t.prompt}</div>
                           {target && (
-                            <button className="link" onClick={() => apply(target, [t.prompt])}>
+                            <button
+                              className="link"
+                              onClick={() => {
+                                if (shared) {
+                                  add({ [field]: t.prompt }, t.title)
+                                  close?.()
+                                } else apply({ [target]: t.prompt })
+                              }}
+                            >
                               <CirclePlus />
                               直接追加原文
                             </button>
@@ -844,14 +1186,7 @@ export function Lexicon({ target, apply, close }: Props) {
               </button>
             </div>
           </div>
-          <Composer
-            target={target}
-            selected={selected}
-            apply={apply}
-            clear={() => setSelected([])}
-            toggle={toggle}
-            move={move}
-          />
+          {composer}
         </div>
       ) : (
         <div className="dict-message">

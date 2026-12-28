@@ -1,3 +1,4 @@
+import {merged} from './assembly'
 import { useEffect, useRef, useState } from 'react'
 import {
   BookOpen,
@@ -869,16 +870,10 @@ export function Editor({
           <Lexicon
             target={lexTarget}
             close={() => setLexTarget(null)}
-            apply={(key, parts) => {
-              const current = entry.fields[key]
-              const next = appendPrompts(current, parts)
-              if (next.length > 30000) {
-                notify('组合超过提示词 30,000 字符的上限')
-                return
-              }
-              if (next !== current) patch({ [key]: next })
-              else notify('这一栏已经有相同的提示词了')
-              setLexTarget(null)
+            apply={(prompts)=>{
+              const next=merged(entry.fields,prompts)
+              if(!next){notify('组合超过提示词 30,000 字符的上限');return}
+              patch(next);notify('已追加到作品提示词');setLexTarget(null)
             }}
           />
         </Modal>

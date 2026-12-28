@@ -1,3 +1,4 @@
+import {Collect,slots} from './assembly'
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import {
@@ -322,13 +323,14 @@ export function Viewer({
                   {!j && <Sparkles />}
                   {k}
                 </h3>
-                <span className="prompt-actions"><CopyButton text={val} title={'复制' + k} /><button className="icon" title={j === 0 ? '把正向和反向词作为一套画风保存' : '保存到我的词库'} aria-label={j === 0 ? '保存为画风' : '保存提示词'} onClick={() => { void (async () => { try { if (j === 0) { await api('styles', { name: w.style_name || w.title || '从历史作品保存', prompt: val, negative_prompt: w.negative_prompt || '' }); notify('已把画风正向与反向词成套保存') } else { await api('personal-prompts', { name: `${w.title || '历史作品'} · ${j === 1 ? '正向' : '反向'}`.slice(0, 160), kind: 'custom', positive_prompt: j === 1 ? val : '', negative_prompt: j === 2 ? val : '' }); notify('提示词已保存到我的词库') } } catch (error) { notify(error instanceof Error ? error.message : '保存失败') } })() }}><Plus /></button></span>
+                <span className="prompt-actions"><Collect title={`${k}加入组装器（可先选中文字）`} fields={{[slots[j]]:val}} selected={slots[j]}/><CopyButton text={val} title={'复制' + k} /><button className="icon" title={j === 0 ? '把正向和反向词作为一套画风保存' : '保存到我的词库'} aria-label={j === 0 ? '保存为画风' : '保存提示词'} onClick={() => { void (async () => { try { if (j === 0) { await api('styles', { name: w.style_name || w.title || '从历史作品保存', prompt: val, negative_prompt: w.negative_prompt || '' }); notify('已把画风正向与反向词成套保存') } else { await api('personal-prompts', { name: `${w.title || '历史作品'} · ${j === 1 ? '正向' : '反向'}`.slice(0, 160), kind: 'custom', positive_prompt: j === 1 ? val : '', negative_prompt: j === 2 ? val : '' }); notify('提示词已保存到我的词库') } } catch (error) { notify(error instanceof Error ? error.message : '保存失败') } })() }}><Plus /></button></span>
               </div>
               {!j && w.style_name && <b>{w.style_name}</b>}
               <p>{val || '暂未填写'}</p>
             </section>
           ))}
           <div className="prompt-actions">
+            <Collect fields={w} title="全部提示词加入组装器"/>
             <CopyButton title="复制全部提示词" label="复制全部" text={prompt} cls="subtle" />
             <button
               className="soft"

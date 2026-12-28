@@ -1,3 +1,4 @@
+import {merged, Collect, type Prompts} from './assembly'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import './studio.css'
 import {
@@ -578,16 +579,10 @@ export function Generator({
     if (asset?.positive_prompt) setPositive((current) => appendPrompts(current, [asset.positive_prompt]))
     if (asset?.negative_prompt) setNegative((current) => appendPrompts(current, [asset.negative_prompt]))
   }
-  function addPrompt(field: PromptField, parts: string[]) {
-    if (appendPrompts(draft[field] || '', parts).length > 30000) {
-      notify('组合超过 30,000 字符')
-      return
-    }
-    setPicker(null)
-    notify('已追加到提示词')
-    if (field === 'style_prompt') setStylePrompt((current) => appendPrompts(current, parts))
-    else if (field === 'negative_prompt') setNegative((current) => appendPrompts(current, parts))
-    else setPositive((current) => appendPrompts(current, parts))
+  function addPrompt(incoming:Prompts){
+    const patch=merged(draft,incoming)
+    if(!patch){notify('组合超过 30,000 字符');return}
+    setDraft({...draft,...patch});setPicker(null);notify('已追加到提示词')
   }
   const profile = config.profiles?.find((p) => p.id === config.active)
   const summary = (() => {
@@ -644,7 +639,7 @@ export function Generator({
       <aside className="studio-composer">
         <div className="draft-scroll">
           <div className="lab-head">
-            <h1>生图工坊</h1>
+            <h1>生图工坊</h1><Collect fields={draft} label="收进组装器" title="收进组装器"/>
             <button
               onClick={() => {
                 if (confirm('重置本次提示词与生成参数？不影响预览和历史。'))
