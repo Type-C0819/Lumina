@@ -305,7 +305,8 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
     if (next === 'novelai') setScale((value) => String(Math.min(10, Number(value) || 5)))
     if (next === 'openai' && baseUrl === 'https://nai.langbai.cc') setBaseUrl('')
   }
-  const selectedStyleId = styles.findIndex((item) => item.name === styleName && item.prompt === stylePrompt && (item.negative_prompt || '') === negative)
+  const selectedKey = styleKey({ prompt: stylePrompt, negative_prompt: negative })
+  const selectedStyleId = styles.findIndex((item) => item.name === styleName && styleKey(item) === selectedKey)
   const selectedStyleValue = selectedStyleId >= 0 ? (styles[selectedStyleId].id || `style-${selectedStyleId}`) : ''
   const selectedCount = previews.filter((item) => item.selected).length
   const focusedPreview = previews.find((item) => item.index === focusedPreviewIndex) || previews[0]

@@ -22,6 +22,7 @@ import {
   errorText,
   form,
   groupStyles,
+  styleKey,
   image,
   Modal,
   tagList,
@@ -125,7 +126,7 @@ const prompts = [
 
 const promptParts = (text: string) =>
   text
-    .split(/[,，;；\n]+/)
+    .split(/[,，;；\r\n]+/)
     .map((part) => part.trim())
     .filter(Boolean)
 const promptKey = (text: string) =>
@@ -617,7 +618,7 @@ export function Editor({
                   </div>
                   {styles.map((s) => (
                     <button
-                      key={s.prompt}
+                      key={styleKey(s)}
                       onClick={() => {
                         patch({ style_prompt: s.prompt, style_name: s.name, negative_prompt: s.negative_prompt || '' })
                         setPicker(false)

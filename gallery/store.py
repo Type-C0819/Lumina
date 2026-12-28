@@ -82,6 +82,14 @@ def metadata_of(work):
     return {k: work[k] for k in Fields.model_fields if k in work}
 
 
+def style_key(prompt: str, negative: str) -> tuple[str, str]:
+    # Match src/core.tsx without rewriting prompt text in works or presets.
+    def normalize(text):
+        return text.strip().replace("\r\n", "\n").replace("\r", "\n")
+
+    return normalize(prompt), normalize(negative)
+
+
 def clean_name(name):
     return (
         re.sub(r'[\x00-\x1f<>:"/\\|?*]', "_", name.replace("\\", "/").split("/")[-1])[
@@ -217,11 +225,11 @@ class Store:
         for work in works:
             prompt = work.get("style_prompt", "").strip()
             negative = work.get("negative_prompt", "").strip()
-            identity = (prompt, negative)
+            identity = style_key(prompt, negative)
             group = groups.setdefault(identity, {"id": "", "name": work.get("style_name") or work.get("title") or "未命名画风", "prompt": prompt, "negative_prompt": negative, "works": []})
             group["works"].append(work)
         for item in saved:
-            identity = (item["prompt"].strip(), item.get("negative_prompt", "").strip())
+            identity = style_key(item["prompt"], item.get("negative_prompt", ""))
             if identity in groups:
                 groups[identity].update({"id": item["id"], "name": item["name"]})
             else:

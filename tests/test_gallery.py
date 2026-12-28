@@ -77,6 +77,36 @@ class GalleryTest(unittest.TestCase):
         with Image.open(new.file(item, True)) as thumb:
             self.assertEqual(thumb.format, "WEBP")
 
+    def test_style_groups_ignore_line_endings_but_keep_prompt_content(self):
+        pairs = [
+            ("ink\nwash", "blur\ntext"),
+            ("ink\r\nwash", "blur\r\ntext"),
+            ("ink\nwash", "blur\nlogo"),
+            ("ink\n1.2::wash::", "blur\ntext"),
+        ]
+        for i, (positive, negative) in enumerate(pairs):
+            result = self.add(
+                picture(index=str(i)), style_name="墨绘",
+                style_prompt=positive, negative_prompt=negative,
+            )
+            self.assertEqual(result.status_code, 201, result.text)
+        preset = self.local("styles", json={
+            "name": "墨绘预设", "prompt": "ink\rwash", "negative_prompt": "blur\rtext",
+        }).json()
+        snapshot = self.state()
+        self.assertCountEqual(
+            [(w["style_prompt"], w["negative_prompt"]) for w in snapshot["works"]], pairs
+        )
+        styles = snapshot["styles"]
+        self.assertEqual(len(styles), 3)
+        group = next(s for s in styles if s["id"] == preset["id"])
+        self.assertEqual(len(group["works"]), 2)
+        items = self.client.get("/api/v1/styles", headers=self.bot()).json()["items"]
+        self.assertCountEqual(
+            [(s["style_name"], s["count"]) for s in items],
+            [("墨绘预设", 2), ("墨绘", 1), ("墨绘", 1)],
+        )
+
     def test_same_title_is_not_identity(self):
         title = "月见"
         first = self.add(

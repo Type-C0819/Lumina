@@ -168,3 +168,25 @@ test('多种宽度和窄屏导航', async ({ page }) => {
   await page.locator('.add').click()
   await expect(page.locator('.drop')).toBeVisible()
 })
+
+test('画风库合并不同换行符，点开后能看到组内全部作品', async ({ page }) => {
+  const samples = JSON.parse(readFileSync('samples/index.json', 'utf8'))
+  const works = ['\n', '\r\n', '\r'].map((eol, i) => ({
+    ...samples[i],
+    style_name: '墨绘',
+    style_prompt: `ink${eol}wash`,
+    negative_prompt: `blur${eol}text`,
+  }))
+  works.push({ ...works[0], id: samples[3].id, negative_prompt: 'blur\nlogo' })
+  await page.route('**/local/snapshot', (route) =>
+    route.fulfill({ json: { works, styles: [], revision: '0', demo: 'show' } })
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: '画风库', exact: true }).click()
+  await expect(page.locator('.style-card')).toHaveCount(2)
+  const group = page.locator('.style-card').filter({ hasText: 'text' })
+  await expect(group.locator('.collage span')).toHaveText('3')
+  await group.locator('.style-h').click()
+  await expect(page.locator('.heading .count')).toHaveText('3')
+  await expect(page.locator('.tile')).toHaveCount(3)
+})

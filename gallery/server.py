@@ -20,7 +20,7 @@ from .characters import character_key, character_names, match_character
 from .images import MAX_BYTES, inspect_image
 from . import generator, history
 from .lexicon import Lexicon, Lookup
-from .store import ROOT, Store, digest
+from .store import ROOT, Store, digest, style_key
 
 
 class Change(BaseModel):
@@ -524,7 +524,7 @@ def create_app(path=None, default_demo="auto"):
                     continue
                 positive = w["style_prompt"].strip()
                 negative = w["negative_prompt"].strip()
-                k = (positive, negative)
+                k = style_key(positive, negative)
                 g = groups.setdefault(
                     k,
                     {
@@ -541,7 +541,7 @@ def create_app(path=None, default_demo="auto"):
             for style in db.styles():
                 if not style.get("id"):
                     continue
-                k = (style["prompt"].strip(), style.get("negative_prompt", "").strip())
+                k = style_key(style["prompt"], style.get("negative_prompt", ""))
                 if k in groups:
                     groups[k]["style_name"] = style["name"]
                     continue

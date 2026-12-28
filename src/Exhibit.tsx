@@ -11,7 +11,7 @@ import {
   Sparkles,
   ArrowRight,
 } from 'lucide-react'
-import { characterOf, image, type Work, type Style, useGallery, CopyButton, CopyImageButton, Like } from './core'
+import { characterOf, image, styleKey, type Work, type Style, useGallery, CopyButton, CopyImageButton, Like } from './core'
 
 export function Spotlight({
   works,
@@ -303,7 +303,7 @@ export function Styles({
     <div className="styles">
       {groups.map((s, i) => (
         <article
-          key={s.prompt}
+          key={styleKey(s)}
           className="style-card"
           style={{ '--i': Math.min(i, 8) } as CSSProperties}
         >

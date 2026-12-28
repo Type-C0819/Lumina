@@ -35,7 +35,9 @@ export type Work = Fields & {
   rank?: number
 }
 export type Style = { id?: string; name: string; prompt: string; negative_prompt?: string; works: Work[] }
-export const styleKey = (s: Pick<Style, 'prompt' | 'negative_prompt'>) => `${s.prompt.trim()}\u0000${(s.negative_prompt || '').trim()}`
+const styleTextKey = (text = '') => text.trim().replace(/\r\n?/g, '\n')
+export const styleKey = (s: Pick<Style, 'prompt' | 'negative_prompt'>) =>
+  `${styleTextKey(s.prompt)}\u0000${styleTextKey(s.negative_prompt)}`
 export type Snapshot = {
   works: Work[]
   demo: 'auto' | 'show' | 'hide'
