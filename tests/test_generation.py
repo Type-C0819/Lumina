@@ -196,6 +196,8 @@ class PersonalAssetsTest(unittest.TestCase):
         with zipfile.ZipFile(archive, "w") as output:
             output.writestr("image_0.png", png())
         request_data = {"model": "nai-diffusion-5-full", "style_prompt": "soft watercolor", "positive_prompt": "a small fox", "negative_prompt": "blurry", "size": "1024x1024", "n": 1, "seed": "0", "steps": 28, "scale": 5}
+        preset = self.store.save_style({"name": "water", "prompt": "soft watercolor", "negative_prompt": "blur"})
+        request_data["style_id"] = preset["id"]
         with patch("gallery.generator.request", return_value=("application/zip", archive.getvalue())) as send:
             result = generator.generate(self.store, request_data, preview_only=True)
         self.assertEqual(send.call_args.args[0], "https://nai.langbai.cc/ai/generate-image")
@@ -206,6 +208,9 @@ class PersonalAssetsTest(unittest.TestCase):
         self.assertEqual(self.store.snapshot()["works"], [])
         saved_work = generator.archive_images(self.store, result["images"], result["metadata"], [0])[0]
         self.assertEqual(saved_work["source"], "generated")
+        self.assertNotIn("style_id", payload)
+        self.assertEqual(saved_work["style_id"], preset["id"])
+        self.assertEqual(self.store.styles()[0]["works"][0]["id"], saved_work["id"])
         self.assertEqual(len(self.store.snapshot()["works"]), 1)
 
     def test_generator_preview_is_only_archived_after_user_confirmation(self):

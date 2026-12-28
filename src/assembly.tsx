@@ -9,8 +9,15 @@ export const titles: Record<Slot, string> = {
   positive_prompt: '主体正向词',
   negative_prompt: '反向词',
 }
-export type Prompts = Partial<Pick<Fields, Slot>>
-export type Piece = { uid: string; title: string; prompt: string; kind: string; separator?: string }
+export type Prompts = Partial<Pick<Fields, Slot | 'style_id'>>
+export type Piece = {
+  uid: string
+  title: string
+  prompt: string
+  kind: string
+  separator?: string
+  styleId?: string
+}
 export type Mix = Record<Slot, Piece[]>
 export const emptyMix = (): Mix => ({ style_prompt: [], positive_prompt: [], negative_prompt: [] })
 export function rawPiece(prompt: string, title = prompt): Piece {
@@ -72,7 +79,11 @@ export function tokenize(value: string): Piece[] {
   return parts
 }
 export function materialize(mix: Mix, nai: boolean) {
-  return Object.fromEntries(slots.map((k) => [k, renderSlot(mix[k], nai)])) as Record<Slot, string>
+  const fields: Prompts = Object.fromEntries(slots.map((k) => [k, renderSlot(mix[k], nai)]))
+  // A blend of different presets has no single owner.
+  const ids = new Set(mix.style_prompt.map((piece) => piece.styleId).filter(Boolean))
+  if (ids.size) fields.style_id = ids.size === 1 ? [...ids][0] : ''
+  return fields
 }
 export function merged(current: Prompts, incoming: Prompts) {
   const patch: Prompts = {}
@@ -81,13 +92,21 @@ export function merged(current: Prompts, incoming: Prompts) {
     if (text.length > 30000) return null
     if (incoming[slot]?.trim()) patch[slot] = text
   }
+  if (patch.style_prompt && incoming.style_id !== undefined) {
+    patch.style_id = current.style_id && current.style_id !== incoming.style_id ? '' : incoming.style_id
+  }
   return patch
 }
 export function collect(mix: Mix, fields: Prompts, title?: string) {
   const next = { ...mix }
   for (const k of slots) {
     const text = fields[k]
-    if (text?.trim()) next[k] = [...mix[k], ...(title ? [rawPiece(text, title)] : tokenize(text))]
+    if (!text?.trim()) continue
+    const pieces = title ? [rawPiece(text, title)] : tokenize(text)
+    if (k === 'style_prompt' && fields.style_id) {
+      for (const piece of pieces) piece.styleId = fields.style_id
+    }
+    next[k] = [...mix[k], ...pieces]
   }
   return next
 }

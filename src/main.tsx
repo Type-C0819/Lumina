@@ -211,7 +211,8 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
   const featurePool = mine.length ? mine : active
   const styleLibrary = snapshot.styles?.length ? snapshot.styles : groupStyles(active)
   const selectedStyle = styleLibrary.find((item) => styleKey(item) === style)
-  const base = active.filter((w) => (page !== 2 || w.favorite) && (!style || styleKey({ prompt: w.style_prompt, negative_prompt: w.negative_prompt }) === style))
+  const members = selectedStyle && new Set(selectedStyle.works.map((w) => w.id))
+  const base = active.filter((w) => (page !== 2 || w.favorite) && (!style || members?.has(w.id)))
   const styleName = selectedStyle?.name || base[0]?.style_name || base[0]?.title || '画风详情'
   const filters = Object.values(filter).filter(Boolean)
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -314,7 +315,8 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
       notify('组合超过单段提示词 30,000 字符的上限')
       return false
     }
-    setGenerationDraft({ ...generationDraft, ...patch })
+    const preset = patch.style_id && styleLibrary.find((s) => s.id === patch.style_id)
+    setGenerationDraft({ ...generationDraft, ...patch, ...(preset && { style_name: preset.name }) })
     go(4)
     notify('已分别追加到生图工坊')
     return true
@@ -788,8 +790,8 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
                           <div className="spread"><b>风格正向提示词</b><CopyButton text={selectedStyle.prompt} title="复制风格提示词" /></div>
                           <p data-prompt-slot="style_prompt">{selectedStyle.prompt}</p>
                           {selectedStyle.negative_prompt && <><div className="spread"><b>绑定的完整反向提示词</b><CopyButton text={selectedStyle.negative_prompt} title="复制画风反向提示词" /></div><p data-prompt-slot="negative_prompt" className="style-negative">{selectedStyle.negative_prompt}</p></>}
-                          <Collect fields={{style_prompt:selectedStyle.prompt,negative_prompt:selectedStyle.negative_prompt}} label="加入组装器"/>
-                          <button className="primary" onClick={() => drawFrom({ style_name: selectedStyle.name, style_prompt: selectedStyle.prompt, negative_prompt: selectedStyle.negative_prompt || '' })}><WandSparkles />使用此画风生图</button>
+                          <Collect fields={{style_id:selectedStyle.id,style_prompt:selectedStyle.prompt,negative_prompt:selectedStyle.negative_prompt}} label="加入组装器"/>
+                          <button className="primary" onClick={() => drawFrom({ style_id: selectedStyle.id || '', style_name: selectedStyle.name, style_prompt: selectedStyle.prompt, negative_prompt: selectedStyle.negative_prompt || '' })}><WandSparkles />使用此画风生图</button>
                           {selectedStyle.id && <button className="soft" onClick={() => setStyleEditor({ style: selectedStyle })}><Plus />编辑画风预设</button>}
                         </div>
                       )}
@@ -805,7 +807,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
                               setStyle(styleKey(s))
                               window.scrollTo(0, 0)
                             }}
-                            reuse={(s) => drawFrom({ style_name: s.name, style_prompt: s.prompt, negative_prompt: s.negative_prompt || '' })}
+                            reuse={(s) => drawFrom({ style_id: s.id || '', style_name: s.name, style_prompt: s.prompt, negative_prompt: s.negative_prompt || '' })}
                           />
                         ) : (
                           <Wall
@@ -972,7 +974,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
                 edit={(w) => edit({ work: w })}
                 reuse={(w) => {
                   viewSet(null)
-                  drawFrom({ style_name: w.style_name, style_prompt: w.style_prompt, negative_prompt: w.negative_prompt, positive_prompt: '' })
+                  drawFrom({ style_id: w.style_id || '', style_name: w.style_name, style_prompt: w.style_prompt, negative_prompt: w.negative_prompt, positive_prompt: '' })
                 }}
                 trash={(id) => trash([id])}
               />
@@ -1000,7 +1002,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
             {comparing && selected.length === 2 && (
               <Compare works={selected.map((id) => byId.get(id)!)} close={() => compare(false)} />
             )}
-            {styleEditor && <StylePresetForm style={styleEditor.style} close={() => setStyleEditor(null)} saved={async () => { await refresh().catch(() => {}) }} />}
+            {styleEditor && <StylePresetForm style={styleEditor.style} close={() => setStyleEditor(null)} saved={async () => { await refresh(); if (style) go(1) }} />}
             {settings && (
               <Suspense fallback={null}>
                 <Preferences

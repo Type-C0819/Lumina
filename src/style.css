@@ -1804,14 +1804,46 @@ html:active-view-transition .tile {
 
 /* Paired style presets and the integrated Lumina Studio workbench. */
 .style-negative { color: #d9bfd0 !important; }
-.style-form { display: grid; gap: 15px; min-width: min(680px, 82vw); max-width: 760px; }
-.style-form h2 { margin: 0; }
-.style-form label { display: grid; gap: 7px; color: var(--muted); font-size: 13px; }
+.style-editor > .panel {
+  width: 700px;
+  background: radial-gradient(ellipse 540px 320px at 0 0, #30283e, transparent), #1b1b23;
+}
+.style-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 17px;
+  padding: 22px 28px 0;
+  overflow-y: auto;
+}
+.style-form h2 { margin: 0; font-size: 20px; }
+.style-form label { display: grid; gap: 8px; color: #dedbe8; font-size: 14px; font-weight: 600; }
+.style-form input, .style-form textarea { background: #121218; width: 100%; font-size: 14px; line-height: 1.6; font-weight: 400; }
+.style-form textarea { resize: vertical; min-height: 80px; }
+.style-form > label:first-of-type { color: #d5c2ff; }
+.style-form > label:nth-of-type(2) { color: #edb5c5; }
+.style-form p { color: var(--muted); font-size: 12px; line-height: 1.65; margin: 8px 0 0; }
+.style-identity { display: grid; grid-template-columns: 104px minmax(0,1fr); align-items: center; gap: 17px; }
+.style-preview, .collage.n0 .saved-style-mark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #b5aaca;
+  background: linear-gradient(135deg, #282433, #191a24);
+}
+.style-preview { height: 110px; border: 1px dashed #ccaffc42; border-radius: 12px; overflow: hidden; }
+.style-preview img { width: 100%; height: 100%; object-fit: cover; }
+.style-preview svg, .collage.n0 .saved-style-mark svg { width: 24px; height: 24px; opacity: .8; }
+.collage.n0 .saved-style-mark { inset: 0; border-radius: 0; }
 .style-name-row { display: flex; gap: 8px; }
 .style-name-row input { flex: 1; min-width: 0; }
-.style-form textarea { resize: vertical; min-height: 76px; }
-.style-form p { color: var(--muted); font-size: 12px; margin: 0; }
-.style-name-row button { display: inline-flex; align-items: center; gap: 7px; }
+.style-name-row button, .style-save .red, .cover-action { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.style-save { position: sticky; bottom: 0; flex-direction: row-reverse; padding: 15px 0 20px; background: #1b1b23; border-top: 1px solid var(--border); }
+.style-save svg, .style-name-row svg, .cover-action svg { width: 15px; height: 15px; }
+.cover-action, .style-unbind { margin-top: 10px; font-size: 12px; color: #cdb9ff; }
+.style-unbind { overflow-wrap: anywhere; }
 .studio-prompt-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 17px; }
 .studio-picker { position: relative; min-width: 0; }
 .studio-picker-label { display: block; margin: 0 0 6px 2px; color: #aaa7b5; font-size: 11px; font-weight: 600; }
@@ -1861,8 +1893,6 @@ html:active-view-transition .tile {
 .studio-lightbox > footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; padding-top: 12px; color: #9e99a7; font-size: 11px; }
 .studio-lightbox-nav { min-height: 35px; padding: 0 11px; border: 1px solid #ffffff18; border-radius: 9px; color: #ddd5eb; background: #ffffff08; font-size: 11px; }
 .style-card .style-negative { max-height: 72px; overflow: auto; color: #d2b8c9; }
-.saved-style-mark { display: flex; align-items: center; justify-content: center; gap: 8px; color: #ddd1ff; font-size: 12px; }
-.saved-style-mark svg { width: 18px; height: 18px; }
 .style-picker-placeholder { display:grid; place-items:center; flex:none; width:38px; height:38px; border-radius:8px; color:#dbcaff; background:#bc9aff18; }
 .style-picker-placeholder svg { width:17px; height:17px; }
 @media (max-width:640px){
@@ -1871,6 +1901,9 @@ html:active-view-transition .tile {
   .studio-lightbox { padding: 12px; }
   .studio-lightbox > footer { gap: 6px; font-size: 10px; }
   .studio-lightbox-nav { padding: 0 8px; white-space: nowrap; }
-  .style-form { min-width: 0; width: calc(100vw - 34px); }
+  .style-form { padding: 18px 16px 0; }
+  .style-identity { grid-template-columns: 76px minmax(0,1fr); gap: 12px; }
+  .style-name-row input { flex: auto; }
+  .style-identity p { font-size: 11px; }
   .style-name-row { align-items: stretch; flex-direction: column; }
 }

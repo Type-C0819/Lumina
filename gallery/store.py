@@ -35,6 +35,7 @@ class Fields(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     title: str = Field("", max_length=240)
     character_name: str = Field("", max_length=240)
+    style_id: str = Field("", max_length=64)
     style_name: str = Field("", max_length=120)
     style_prompt: str = Field("", max_length=30000)
     positive_prompt: str = Field("", max_length=30000)
@@ -232,29 +233,69 @@ class Store:
 
     def styles(self, *, work_mode=False, works=None):
         with self.session() as db:
-            if works is None:
-                works = self.rows(db)
-                if work_mode:
-                    works = [w for w in works if not hidden(w)]
-            saved = [json.loads(row[0]) for row in db.execute("SELECT payload FROM style_presets")]
-        groups = {}
+            return self._style_groups(db, self.rows(db) if works is None else works, work_mode)
+
+    @staticmethod
+    def _style_groups(db, works, work_mode):
+        # An explicitly chosen preset survives prompt tweaks. Older works continue
+        # to match by the complete normalized pair, never by a non-unique name.
+        groups, identities, covers = {}, {}, {}
+        for (payload,) in db.execute("SELECT payload FROM style_presets"):
+            item = json.loads(payload)
+            if work_mode and hidden(item):
+                continue
+            key = style_key(item["prompt"], item.get("negative_prompt", ""))
+            identities[item["id"]] = key
+            covers[key] = item.pop("cover_id", "")
+            groups[key] = {**item, "works": []}
         for work in works:
             prompt = work.get("style_prompt", "").strip()
             if not prompt or work.get("deleted_at") or work.get("source") == "demo":
                 continue
-            negative = work.get("negative_prompt", "").strip()
-            identity = style_key(prompt, negative)
-            group = groups.setdefault(identity, {"id": "", "name": work.get("style_name") or work.get("title") or "未命名画风", "prompt": prompt, "negative_prompt": negative, "works": []})
-            group["works"].append(work)
-        for item in saved:
-            if work_mode and hidden(item):
+            if work_mode and hidden(work):
                 continue
-            identity = style_key(item["prompt"], item.get("negative_prompt", ""))
-            if identity in groups:
-                groups[identity].update({"id": item["id"], "name": item["name"]})
-            else:
-                groups[identity] = {**item, "works": []}
+            negative = work.get("negative_prompt", "").strip()
+            key = identities.get(work.get("style_id")) or style_key(prompt, negative)
+            if key not in groups:
+                groups[key] = {
+                    "id": "", "name": work.get("style_name") or work.get("title") or "未命名画风",
+                    "prompt": prompt, "negative_prompt": negative, "works": [],
+                }
+            groups[key]["works"].append(work)
+        for key, group in groups.items():
+            members = group["works"]
+            if not members:
+                continue
+            # Never expose an unavailable cover (trash, hidden or reassigned).
+            # Put the cover first for every consumer, then keep newest-first order.
+            cover = next((w for w in members if w["id"] == covers.get(key)), None)
+            if cover is None:
+                cover = min(members, key=lambda w: w["created_at"])
+            members.remove(cover)
+            members.insert(0, cover)
         return sorted(groups.values(), key=lambda item: (item["name"].casefold(), item["prompt"]))
+
+    def set_style_cover(self, work_id):
+        with self.session(True) as db:
+            row = db.execute("SELECT payload FROM works WHERE id=?", (work_id,)).fetchone()
+            work = decode_work(row[0]) if row else None
+            if not work or work.get("deleted_at") or (self.work_mode_in(db) and hidden(work)):
+                raise HTTPException(404, "作品不可用")
+            if not work.get("style_prompt", "").strip():
+                raise HTTPException(422, "请先为作品填写画风")
+            # A work-only group becomes a saved preset when the user pins its cover.
+            group = next(g for g in self._style_groups(db, [work], self.work_mode_in(db)) if g["works"])
+            key = group["id"] or uuid.uuid4().hex
+            preset = {
+                "id": key, "name": group["name"][:120], "prompt": group["prompt"],
+                "negative_prompt": group.get("negative_prompt", ""),
+                "cover_id": work_id, "updated_at": now(),
+            }
+            db.execute("INSERT INTO style_presets VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", (key, encode(preset)))
+            if work.get("style_id") != key:
+                work["style_id"] = key
+                self.save(db, work)
+        return {"id": key, "cover_id": work_id}
 
     def save_style(self, data, key=None):
         updating = bool(key)
@@ -268,9 +309,11 @@ class Store:
         key = key or uuid.uuid4().hex
         item = {"id": key, "name": name, "prompt": prompt, "negative_prompt": negative, "updated_at": now()}
         with self.session(True) as db:
-            exists = db.execute("SELECT 1 FROM style_presets WHERE id=?", (key,)).fetchone()
+            exists = db.execute("SELECT payload FROM style_presets WHERE id=?", (key,)).fetchone()
             if updating and exists is None:
                 raise HTTPException(404, "画风预设不存在")
+            if exists and (cover := json.loads(exists[0]).get("cover_id")):
+                item["cover_id"] = cover
             db.execute("INSERT INTO style_presets VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", (key, encode(item)))
         return item
 
@@ -501,6 +544,7 @@ class Store:
                 items = manifest["works"]
                 if manifest["version"] != 1 or not isinstance(items, list):
                     raise ValueError
+                restored_ids = {}
                 for item in items:
                     entry = z.getinfo(item["file"])
                     if (
@@ -528,6 +572,11 @@ class Store:
                     )
                     if work:
                         new.append(work)
+                    if item.get("id"):
+                        # Additive restores assign fresh IDs and may reuse existing images.
+                        restored_ids[str(item["id"])] = work["id"] if work else db.execute(
+                            "SELECT id FROM works WHERE hash=?", (item["sha256"],)
+                        ).fetchone()[0]
                 prompts = manifest.get("personal_prompts", [])
                 styles = manifest.get("style_presets", [])
                 if not isinstance(prompts, list) or len(prompts) > 10000 or not isinstance(styles, list) or len(styles) > 5000:
@@ -547,7 +596,11 @@ class Store:
                         continue
                     if any(len(str(item.get(key, ""))) > limit for key, limit in (("name", 120), ("prompt", 30000), ("negative_prompt", 30000))):
                         continue
-                    db.execute("INSERT OR IGNORE INTO style_presets VALUES (?, ?)", (str(item["id"])[:64], encode({key: item.get(key, "") for key in ("id", "name", "prompt", "negative_prompt", "updated_at")})))
+                    style = {key: str(item.get(key, "")) for key in ("name", "prompt", "negative_prompt", "updated_at")}
+                    style["id"] = str(item["id"])[:64]
+                    if cover := restored_ids.get(str(item.get("cover_id", ""))):
+                        style["cover_id"] = cover
+                    db.execute("INSERT OR IGNORE INTO style_presets VALUES (?, ?)", (style["id"], encode(style)))
                 return {"added": len(new), "skipped": len(items) - len(new)}
         except Exception as e:
             # A failed transaction must leave pre-existing originals intact.

@@ -132,21 +132,40 @@ export function StylePresetForm({
             <X />
           </button>
         </div>
-        <label>
-          画风名称
-          <div className="style-name-row">
-            <input
-              value={name}
-              maxLength={120}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="可手动命名，也能本地自动建议"
-            />
-            <button type="button" className="soft" onClick={() => setName(suggestStyleName(prompt))}>
-              <Sparkles />
-              自动取名
-            </button>
+        <div className="style-identity">
+          <div className="style-preview">
+            {style?.works[0] ? (
+              <img alt="画风封面" src={image(style.works[0])} />
+            ) : (
+              <>
+                <Picture />
+                暂无预览
+              </>
+            )}
           </div>
-        </label>
+          <div>
+            <label>
+              画风名称
+              <div className="style-name-row">
+                <input
+                  value={name}
+                  maxLength={120}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="可手动命名，也能本地自动建议"
+                />
+                <button type="button" className="soft" onClick={() => setName(suggestStyleName(prompt))}>
+                  <Sparkles />
+                  自动取名
+                </button>
+              </div>
+            </label>
+            <p>
+              {style?.works.length
+                ? '在作品详情中可将其他作品设为封面。'
+                : '首幅使用这个画风并保存到画廊的作品将自动成为封面。'}
+            </p>
+          </div>
+        </div>
         <label>
           风格正向提示词
           <textarea
@@ -170,8 +189,7 @@ export function StylePresetForm({
             placeholder="完整粘贴该画风对应的反向提示词；不会拆分或分析"
           />
         </label>
-        <p>正向和反向提示词作为同一套画风完整保存。使用时会一起带入生图入口。</p>
-        <div className="spread">
+        <div className="spread style-save">
           <button className="primary" disabled={busy}>
             {busy ? '保存中…' : '保存画风'}
           </button>
@@ -248,7 +266,8 @@ export function Generator({
       setDraft((d) => ({ ...d, [field]: typeof v === 'function' ? v((d[field] ?? fallback) as T) : v }))
     return [(draft[field] ?? fallback) as T, change] as const
   }
-  const [styleName, setStyleName] = bind('style_name', ''),
+  const [styleId, setStyleId] = bind('style_id', ''),
+    [styleName, setStyleName] = bind('style_name', ''),
     [stylePrompt, setStylePrompt] = bind('style_prompt', ''),
     [positive, setPositive] = bind('positive_prompt', ''),
     [negative, setNegative] = bind('negative_prompt', ''),
@@ -462,7 +481,8 @@ export function Generator({
         previous_preview: previewId,
         profile_id: config.active,
         model,
-        style_name: styleName,
+        style_id: styles[selectedStyleId]?.id || '',
+        style_name: styles[selectedStyleId]?.name || styleName,
         style_prompt: stylePrompt,
         positive_prompt: positive,
         negative_prompt: negative,
@@ -556,6 +576,7 @@ export function Generator({
   }
   function chooseStyle(value: string) {
     const style = styles.find((item, index) => (item.id || `style-${index}`) === value)
+    setStyleId(style?.id || '')
     if (!style) {
       setStyleName('')
       setStylePrompt('')
@@ -594,9 +615,11 @@ export function Generator({
     }
   })()
   const selectedKey = styleKey({ prompt: stylePrompt, negative_prompt: negative })
-  const selectedStyleId = styles.findIndex(
-    (item) => item.name === styleName && styleKey(item) === selectedKey
-  )
+  const bound = styleId && stylePrompt.trim() ? styles.findIndex((item) => item.id === styleId) : -1
+  const selectedStyleId =
+    bound >= 0
+      ? bound
+      : styles.findIndex((item) => item.name === styleName && styleKey(item) === selectedKey)
   const selectedStyleValue =
     selectedStyleId >= 0 ? styles[selectedStyleId].id || `style-${selectedStyleId}` : ''
   const selectedCount = previews.filter((item) => item.selected).length
@@ -653,7 +676,7 @@ export function Generator({
             <SearchPicker
               label="绑定画风"
               value={selectedStyleValue}
-              valueLabel={styleName || '选择画风预设'}
+              valueLabel={styles[selectedStyleId]?.name || styleName || '选择画风预设'}
               options={styleOptions}
               emptyLabel="不使用画风"
               placeholder="搜索画风名称或提示词…"
@@ -681,13 +704,17 @@ export function Generator({
             <PromptArea
               slot="style_prompt"
               label="风格正向词"
-              caption={styleName || '画面质感、艺术家与渲染方式'}
+              caption={styles[selectedStyleId]?.name || styleName || '画面质感、艺术家与渲染方式'}
               value={stylePrompt}
               onChange={(value) => {
                 setStylePrompt(value)
-                if (!value.trim()) setStyleName('')
+                if (!value.trim()) {
+                  setStyleName('')
+                  setStyleId('')
+                }
               }}
               restore={() => {
+                setStyleId(styleId)
                 setStylePrompt(stylePrompt)
                 setStyleName(styleName)
               }}
@@ -1027,6 +1054,7 @@ export function Generator({
               return
             }
 
+            setStyleId(fields.style_id || '')
             setStyleName(fields.style_name || '')
             setStylePrompt(fields.style_prompt || '')
             setPositive(fields.positive_prompt || '')

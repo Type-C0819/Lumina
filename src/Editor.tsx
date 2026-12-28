@@ -63,13 +63,15 @@ const initial = (d: Draft): Entry => {
   const f = { ...blank, character_name: d.character || '' }
   if (d.template) {
     const { style_name, style_prompt, positive_prompt, negative_prompt, model, params } = d.template
-    Object.assign(f, { style_name, style_prompt, positive_prompt, negative_prompt, model, params })
+    Object.assign(f, { style_id: d.template.style_id || '', style_name, style_prompt, positive_prompt, negative_prompt, model, params })
   }
   if (d.work)
     for (const k of Object.keys(blank) as (keyof Fields)[])
       Object.assign(f, { [k]: d.work[k] ?? blank[k] })
   if (d.prompts) Object.assign(f, d.prompts)
   if (d.style) {
+    f.style_id = d.style.id || ''
+    f.negative_prompt = d.style.negative_prompt || ''
     f.style_prompt = d.style.prompt
     f.style_name = d.style.name
   }
@@ -174,6 +176,7 @@ function inferKnownStyle(positive: string, negative: string, styles: Style[]) {
   if (!chosen) return undefined
   const remove = new Set(chosen.matched)
   return {
+    style_id: chosen.style.id || '',
     style_name: chosen.style.name,
     style_prompt: chosen.style.prompt,
     positive_prompt: parts.filter((_, index) => !remove.has(index)).join(', '),
@@ -225,6 +228,7 @@ export function Editor({
   const urls = useRef(new Set<string>())
   const body = useRef<HTMLDivElement>(null)
   const styles = snapshot.styles?.length ? snapshot.styles : groupStyles(snapshot.works.filter((w) => !w.deleted_at))
+  const boundStyle = v.style_id && styles.find((s) => s.id === v.style_id)
   const allTags = [...new Set(snapshot.works.filter((w) => !w.deleted_at).flatMap((w) => w.tags))]
   const patch = (changes: Partial<Fields>, extra: Partial<Entry> = {}) => {
     mark(true)
@@ -397,6 +401,7 @@ export function Editor({
         tagText: entry.tagText,
         fields: {
           ...e.fields,
+          style_id: v.style_id,
           style_name: v.style_name,
           style_prompt: v.style_prompt,
           negative_prompt: v.negative_prompt,
@@ -614,6 +619,11 @@ export function Editor({
                 onChange={(e) => patch({ style_name: e.target.value })}
                 placeholder="例如：日系水彩"
               />
+              {boundStyle && (
+                <button type="button" className="link style-unbind" onClick={() => patch({ style_id: '' })}>
+                  已关联「{boundStyle.name}」 · 解除关联
+                </button>
+              )}
               {picker && (
                 <div className="popover styles-menu">
                   <div className="spread">
@@ -624,7 +634,7 @@ export function Editor({
                     <button
                       key={styleKey(s)}
                       onClick={() => {
-                        patch({ style_prompt: s.prompt, style_name: s.name, negative_prompt: s.negative_prompt || '' })
+                        patch({ style_id: s.id || '', style_prompt: s.prompt, style_name: s.name, negative_prompt: s.negative_prompt || '' })
                         setPicker(false)
                       }}
                     >
@@ -675,6 +685,7 @@ export function Editor({
                       const known = exactStyle(value, styles, v.negative_prompt)
                       patch({
                         style_prompt: value,
+                        style_id: value.trim() ? (known?.id || v.style_id) : '',
                         ...(known && !v.style_name.trim() ? { style_name: known.name } : {}),
                       })
                     } else patch({ [key]: value })

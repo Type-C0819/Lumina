@@ -892,7 +892,10 @@ export function Lexicon({ target, apply, close, shared }: Props) {
             <div className="dict-assembly">
               <button
                 aria-label="打开组装器"
-                title="打开完整组装器"
+                aria-expanded={assembly.mode === 'full' || assembly.mode === 'dock'}
+                title={
+                  assembly.mode === 'full' || assembly.mode === 'dock' ? '收起面板' : '打开完整组装器'
+                }
                 onClick={() =>
                   assembly.open(
                     assembly.mode === 'closed' || assembly.mode === 'quick' ? 'full' : 'closed'
@@ -1106,9 +1109,14 @@ export function Lexicon({ target, apply, close, shared }: Props) {
                               <em>{t.version ? 'V' + t.version : name}</em>
                             </span>
                             <small>
-                              {t.section
-                                ? `${t.section.replaceAll(' > ', ' / ')}　·　${count(t.prompt.length)} 字符`
-                                : t.prompt + (t.work ? '　·　' + t.work : '')}
+                              {t.section ? (
+                                `${t.section.replaceAll(' > ', ' / ')}　·　${count(t.prompt.length)} 字符`
+                              ) : (
+                                <>
+                                  <span data-prompt-slot={field}>{t.prompt}</span>
+                                  {t.work ? '　·　' + t.work : ''}
+                                </>
+                              )}
                             </small>
                           </span>
                         </button>

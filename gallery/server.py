@@ -20,7 +20,7 @@ from .characters import character_key, character_names, match_character
 from .images import MAX_BYTES, inspect_image
 from . import generator, history
 from .lexicon import Lexicon, Lookup
-from .store import ROOT, Store, digest, style_key
+from .store import ROOT, Store, digest
 from .work_mode import hidden
 
 
@@ -82,6 +82,7 @@ class GeneratorInput(BaseModel):
     previous_preview: str = Field("", max_length=64)
     profile_id: str = Field('', max_length=64)
     model: str = Field("", max_length=256)
+    style_id: str = Field("", max_length=64)
     style_name: str = Field("", max_length=120)
     style_prompt: str = Field("", max_length=30000)
     positive_prompt: str = Field("", max_length=30000)
@@ -210,6 +211,10 @@ def create_app(path=None, default_demo="auto"):
     @app.post("/local/styles")
     def add_style(data: StyleInput):
         return db.save_style(data.model_dump(exclude={"id"}))
+
+    @app.post("/local/styles/cover/{work_id}")
+    def set_style_cover(work_id: str):
+        return db.set_style_cover(work_id)
 
     @app.put("/local/styles/{key}")
     def update_style(key: str, data: StyleInput):
@@ -580,42 +585,17 @@ def create_app(path=None, default_demo="auto"):
             and (not character or character in character_key(w["character_name"]))
         ]
         if request.url.path.endswith("styles"):
-            groups = {}
-            for w in works:
-                if not w["style_prompt"]:
-                    continue
-                positive = w["style_prompt"].strip()
-                negative = w["negative_prompt"].strip()
-                k = style_key(positive, negative)
-                g = groups.setdefault(
-                    k,
-                    {
-                        "style_name": w["style_name"] or w["title"],
-                        "style_prompt": positive,
-                        "negative_prompt": negative,
-                        "count": 0,
-                        "work_id": w["id"],
-                        "tags": [],
-                    },
-                )
-                g["count"] += 1
-                g["tags"] = list(dict.fromkeys(g["tags"] + w["tags"]))
-            for style in db.styles():
-                if not style.get("id"):
-                    continue
-                k = style_key(style["prompt"], style.get("negative_prompt", ""))
-                if k in groups:
-                    groups[k]["style_name"] = style["name"]
-                    continue
-                groups[k] = {
-                    "style_name": style["name"],
-                    "style_prompt": style["prompt"],
-                    "negative_prompt": style.get("negative_prompt", ""),
-                    "count": 0,
-                    "work_id": "",
-                    "tags": [],
+            works = [
+                {
+                    "style_name": group["name"], "style_prompt": group["prompt"],
+                    "negative_prompt": group.get("negative_prompt", ""),
+                    "count": len(group["works"]),
+                    # The bot API returns the newest match, not the gallery cover.
+                    "work_id": max(group["works"], key=lambda w: w["created_at"])["id"] if group["works"] else "",
+                    "tags": list(dict.fromkeys(tag for w in group["works"] for tag in w["tags"])),
                 }
-            works = list(groups.values())
+                for group in db.styles(works=works)
+            ]
         if q.strip():
             works = [
                 w

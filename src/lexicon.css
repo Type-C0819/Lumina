@@ -1581,6 +1581,10 @@
 }
 
 /* The standalone dictionary shares the global panel. Only lookup dialogs use a local basket. */
+.term-description [data-prompt-slot] {
+  user-select: text;
+  cursor: text;
+}
 .lex-page .dict-workspace {
   grid-template-columns: clamp(185px, 16vw, 240px) minmax(0, 1fr);
 }

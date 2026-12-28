@@ -6,6 +6,7 @@ import { motion } from 'motion/react'
 export const blank = {
   title: '',
   character_name: '',
+  style_id: '',
   style_name: '',
   style_prompt: '',
   positive_prompt: '',

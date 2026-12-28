@@ -312,7 +312,7 @@ export function Styles({
             {s.works.slice(0, 3).map((w) => (
               <img key={w.id} loading="lazy" src={image(w)} alt={w.title} />
             ))}
-            {!s.works.length && <span className="saved-style-mark"><Sparkles />已保存预设</span>}
+            {!s.works.length && <span className="saved-style-mark"><Sparkles />暂无预览</span>}
             {!!s.works.length && <span><GalleryHorizontalEnd /> {s.works.length}</span>}
           </button>
           <div>
@@ -323,7 +323,7 @@ export function Styles({
             <p data-prompt-slot="style_prompt">{s.prompt}</p>
             {s.negative_prompt && <p className="style-negative">反向：<span data-prompt-slot="negative_prompt">{s.negative_prompt}</span></p>}
             <footer>
-              <Collect title="画风与反向词加入组装器" fields={{style_prompt:s.prompt,negative_prompt:s.negative_prompt}}/><CopyButton title="复制风格提示词" label="复制画风" text={s.prompt} cls="subtle" />
+              <Collect title="画风与反向词加入组装器" fields={{style_id:s.id,style_prompt:s.prompt,negative_prompt:s.negative_prompt}}/><CopyButton title="复制风格提示词" label="复制画风" text={s.prompt} cls="subtle" />
               {s.negative_prompt && <CopyButton title="复制画风反向提示词" label="复制反向词" text={s.negative_prompt} cls="subtle" />}
               <button className="soft" onClick={() => reuse(s)}>
                 <CopyPlus />

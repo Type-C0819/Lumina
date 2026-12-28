@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Download,
   Layers,
+  Image as CoverIcon,
   Plus,
   Maximize2,
   Minimize2,
@@ -173,6 +174,20 @@ export function Viewer({
     const timer = setTimeout(() => move(1), 5500)
     return () => clearTimeout(timer)
   }, [play, i, works.length])
+  const [pinning, setPinning] = useState(false)
+  async function pinCover() {
+    if (pinning) return
+    setPinning(true)
+    try {
+      await api(`styles/cover/${w.id}`, {})
+      await refresh()
+      notify('已设为画风封面')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '设置封面失败')
+    } finally {
+      setPinning(false)
+    }
+  }
   async function savePrompt(index: number, value: string) {
     try {
       if (index === 0) {
@@ -353,7 +368,7 @@ export function Viewer({
                   <Collect
                     label="加入"
                     title={`${k}加入组装器（可先选中文字）`}
-                    fields={{ [slots[j]]: val }}
+                    fields={{ [slots[j]]: val, style_id: w.style_id }}
                     selected={slots[j]}
                   />
                   <CopyButton text={val} title={'复制' + k} />
@@ -370,6 +385,12 @@ export function Viewer({
               </div>
               {!j && w.style_name && <b>{w.style_name}</b>}
               <p data-prompt-slot={val ? slots[j] : undefined}>{val || '暂未填写'}</p>
+              {!j && !sample && val.trim() && (
+                <button className="link cover-action" disabled={pinning} onClick={() => void pinCover()}>
+                  <CoverIcon />
+                  设为画风封面
+                </button>
+              )}
             </section>
           ))}
           <div className="prompt-actions">

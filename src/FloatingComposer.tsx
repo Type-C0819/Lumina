@@ -193,7 +193,7 @@ function PieceDialog({
             source && text === output(source, nai)
               ? [source]
               : source
-                ? [rawPiece(text)]
+                ? [{ ...rawPiece(text), styleId: source.styleId }]
                 : tokenize(text)
           )
           close()
@@ -206,6 +206,7 @@ function PieceDialog({
           onChange={move}
         />
         <textarea
+          data-prompt-slot={slot}
           aria-label="标签内容"
           rows={5}
           maxLength={30000}

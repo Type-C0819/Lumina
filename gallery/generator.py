@@ -412,6 +412,7 @@ def novelai_images(raw, key=""):
 def _generation_fields(data, model, style_prompt, positive, negative, seed, params_text):
     return {
         "character_name": str(data.get("character_name", ""))[:240],
+        "style_id": str(data.get("style_id", ""))[:64],
         "style_name": str(data.get("style_name", ""))[:120],
         "style_prompt": style_prompt,
         "positive_prompt": positive,

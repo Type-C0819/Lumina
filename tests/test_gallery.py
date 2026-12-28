@@ -135,6 +135,55 @@ class GalleryTest(unittest.TestCase):
             [("墨绘预设", 2), ("墨绘", 1), ("墨绘", 1)],
         )
 
+    def test_style_cover_uses_binding_survives_restore_and_skips_hidden_or_deleted_works(self):
+        preset = self.local("styles", json={"name": "墨绘", "prompt": "ink", "negative_prompt": "blur"}).json()
+        self.assertFalse(self.state()["styles"][0]["works"])
+        first = self.add(style_prompt="ink", negative_prompt="blur").json()
+        other = self.add(picture(index="other"), style_id=preset["id"], style_prompt="ink, pastel",
+                         negative_prompt="blur, noise", title="纸上", tags="NSFW").json()
+        def cover():
+            styles = self.state()["styles"]
+            self.assertEqual(len(styles), 1)
+            return styles[0]["works"][0]["id"] if styles[0]["works"] else None
+
+        self.assertEqual(cover(), first["id"])
+        pin = "styles/cover/" + other["id"]
+        self.assertEqual(self.local(pin).status_code, 200)
+        self.assertEqual(cover(), other["id"])
+        self.client.put("/local/styles/" + preset["id"], headers=UI, json={**preset, "name": "墨绘二"})
+        self.assertEqual(cover(), other["id"])
+        response = self.client.get("/api/v1/styles", headers=self.bot()).json()
+        self.assertEqual(response["items"][0]["work_id"], other["id"])
+        self.assertEqual(response["items"][0]["count"], 2)
+        self.local("work-mode/on")
+        self.assertEqual(cover(), first["id"])
+        self.assertEqual(self.local(pin).status_code, 404)
+        self.local("work-mode/off")
+        self.assertEqual(cover(), other["id"])
+        with tempfile.TemporaryDirectory() as temp:
+            restored = create_app(temp).state.store
+            with self.app.state.store.backup().open("rb") as archive:
+                restored.restore(archive)
+            copy = restored.styles()[0]["works"][0]
+            self.assertNotEqual(copy["id"], other["id"])
+            self.assertEqual(copy["title"], "纸上")
+        self.local("change", json={"action": "trash", "ids": [other["id"]]})
+        self.assertEqual(cover(), first["id"])
+        self.assertEqual(self.local(pin).status_code, 404)
+        self.local("change", json={"action": "trash", "ids": [first["id"]]})
+        self.assertIsNone(cover())
+        self.local("change", json={"action": "restore", "ids": [other["id"]]})
+        self.assertEqual(cover(), other["id"])
+
+    def test_cover_can_promote_an_implicit_group_but_requires_a_real_style(self):
+        work = self.add(style_prompt="oils").json()
+        response = self.local("styles/cover/" + work["id"])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.state()["styles"][0]["id"], response.json()["id"])
+        self.assertEqual(self.local("styles/cover/demo-1034").status_code, 404)
+        empty = self.add(picture(index="empty")).json()
+        self.assertEqual(self.local("styles/cover/" + empty["id"]).status_code, 422)
+
     def test_same_title_is_not_identity(self):
         title = "月见"
         first = self.add(

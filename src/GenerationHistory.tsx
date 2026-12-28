@@ -287,7 +287,7 @@ export function GenerationHistory({
                         <Collect
                           selected={key}
                           title={`${name}加入组装器`}
-                          fields={{ [key]: current.fields[key] }}
+                          fields={{ [key]: current.fields[key], style_id: current.fields.style_id }}
                         />
                       </b>
                       <p data-prompt-slot={key}>{current.fields[key]}</p>
