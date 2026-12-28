@@ -1,4 +1,4 @@
-import { Collect } from './assembly'
+import { Collect, useAssembly } from './assembly'
 import { useEffect, useState, useRef } from 'react'
 import {
   Check,
@@ -68,6 +68,7 @@ export function GenerationHistory({
   removed: (id: string) => void
   archived: (id: string) => void
 }) {
+  const { setSurface } = useAssembly()
   const { snapshot, notify } = useGallery()
   const [result, setResult] = useState<Result>()
   const [error, setError] = useState('')
@@ -146,7 +147,7 @@ export function GenerationHistory({
     }
   }
   return (
-    <Modal cls="generation-history" label="生图历史" close={close}>
+    <Modal surface={setSurface} cls="generation-history" label="生图历史" close={close}>
       <header className="modal-top">
         <h2>
           <History />

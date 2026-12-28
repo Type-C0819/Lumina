@@ -6,6 +6,7 @@ import {
   type PointerEvent as Pointer,
   type CSSProperties,
 } from 'react'
+import { createPortal } from 'react-dom'
 import {
   AlignLeft,
   ArrowRight,
@@ -247,6 +248,7 @@ function arc(deg: number) {
 const curves = [-138, -90, -42].map(arc)
 export function FloatingComposer({ dictionary }: { dictionary: boolean }) {
   const {
+    surface,
     prefs: saved,
     savePrefs,
     mode,
@@ -282,7 +284,21 @@ export function FloatingComposer({ dictionary }: { dictionary: boolean }) {
   const first = prefs.mode === 'last' ? prefs.last : prefs.mode
   // Keep the launcher's default position clear of the mobile result list and
   // its bottom sheet. A manually dragged position always wins.
-  const byTabs = dictionary && w <= 805 && !prefs.placed
+  const byTabs = !surface && dictionary && w <= 805 && !prefs.placed
+  // Anchor to the image edge so both layouts leave the prompt column usable.
+  const [inset, setInset] = useState(0)
+  useLayoutEffect(() => {
+    const stage = surface?.dialog.querySelector<HTMLElement>('.stage')
+    if (!stage || prefs.placed || dock) {
+      setInset(0)
+      return
+    }
+    const measure = () => setInset(Math.max(0, w - stage.offsetWidth))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(stage)
+    return () => observer.disconnect()
+  }, [surface, w, prefs.placed, dock])
   const [tabY, setTabY] = useState(0)
   useLayoutEffect(() => {
     if (!byTabs) return
@@ -293,8 +309,8 @@ export function FloatingComposer({ dictionary }: { dictionary: boolean }) {
   }, [byTabs, w, h])
   const size = byTabs ? Math.min(prefs.size, 36) : prefs.size,
     left = prefs.side === 'left'
-  const ballX = left ? prefs.x + 10 : w - prefs.x - size - 10,
-    ballY = (byTabs ? tabY : prefs.y * h) - size / 2
+  const ballX = left ? prefs.x + 10 : w - inset - prefs.x - size - 10,
+    ballY = (byTabs ? tabY : surface && w <= 700 && !prefs.placed ? h * 0.34 : prefs.y * h) - size / 2
   const x = clamp(ballX, 6, w - size - 6),
     y = clamp(ballY, 8, h - size - 8)
   const scale = Math.min(1, (w - 16) / 440, (h - 16) / 440),
@@ -493,16 +509,18 @@ export function FloatingComposer({ dictionary }: { dictionary: boolean }) {
   useEffect(() => {
     if (closed || dock) return
     function escape(e: KeyboardEvent) {
-      if (e.key !== 'Escape' || e.isComposing || document.querySelector('dialog[open]')) return
+      if (e.key !== 'Escape' || e.isComposing) return
+      if (document.querySelector('dialog[open]:last-of-type') !== (surface?.dialog ?? null)) return
+      e.preventDefault()
       e.stopPropagation()
       if (more) menu(false)
       else open('closed')
     }
     window.addEventListener('keydown', escape, true)
     return () => window.removeEventListener('keydown', escape, true)
-  }, [closed, dock, more, open])
+  }, [closed, dock, more, open, surface])
   if (!prefs.enabled) return null
-  return (
+  return createPortal(
     <>
       {!dock && !(wide && w < fw + size + 28) && !(quick && w < diam + size + 28) && (
         <div
@@ -748,6 +766,7 @@ export function FloatingComposer({ dictionary }: { dictionary: boolean }) {
           save={(dest, pieces) => change(edit, dest, pieces)}
         />
       )}
-    </>
+    </>,
+    surface?.dialog ?? document.body
   )
 }

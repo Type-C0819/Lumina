@@ -641,6 +641,15 @@
   box-shadow: inset 1px 0 #ffffff1a;
   z-index: 11;
 }
+.mix-docked :is(.viewer, .generation-history) {
+  padding-right: var(--dock);
+}
+.mix-docked .backdrop .mix-editor.docked {
+  top: 0;
+}
+.mix-docked .generation-history .history-controls {
+  flex-wrap: wrap;
+}
 .mix-docked main.container {
   width: calc(96% - var(--dock));
   margin-left: 2%;

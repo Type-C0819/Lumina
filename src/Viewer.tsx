@@ -1,4 +1,4 @@
-import {Collect,slots} from './assembly'
+import { Collect, slots, useAssembly } from './assembly'
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import {
@@ -137,6 +137,7 @@ export function Viewer({
   openAlbum?: (character: string) => void
   addVariant: (character: string) => void
 }) {
+  const { setSurface } = useAssembly()
   const [removing, askRemove] = useState<Work | null>(null)
   const [id, select] = useState(start),
     [focus, hide] = useState(false),
@@ -156,6 +157,7 @@ export function Viewer({
   useKey((e) => {
     if (
       !document.querySelector('.viewer')?.matches('dialog:last-of-type') ||
+      (e.target instanceof Element && e.target.closest('.mix-editor, .mix-dial, .mix-anchor')) ||
       e.ctrlKey ||
       e.altKey ||
       e.metaKey
@@ -205,7 +207,7 @@ export function Viewer({
     .map(([k, v]) => k + '：\n' + v)
     .join('\n\n')
   return (
-    <Modal label="作品详情" cls={'viewer ' + (focus ? 'focus' : '')} close={close}>
+    <Modal surface={setSurface} label="作品详情" cls={'viewer ' + (focus ? 'focus' : '')} close={close}>
       <div className="stage">
         <div className="ambient" style={{ backgroundImage: `url(${image(w)})` }} />
         <Canvas key={w.id} w={w} move={move} />
@@ -348,7 +350,12 @@ export function Viewer({
                   {k}
                 </h3>
                 <span className="prompt-actions">
-                  <Collect title={`${k}加入组装器（可先选中文字）`} fields={{ [slots[j]]: val }} selected={slots[j]} />
+                  <Collect
+                    label="加入"
+                    title={`${k}加入组装器（可先选中文字）`}
+                    fields={{ [slots[j]]: val }}
+                    selected={slots[j]}
+                  />
                   <CopyButton text={val} title={'复制' + k} />
                   <button
                     className="icon"
@@ -366,7 +373,7 @@ export function Viewer({
             </section>
           ))}
           <div className="prompt-actions">
-            <Collect fields={w} title="全部提示词加入组装器"/>
+            <Collect fields={w} label="全部加入" title="全部提示词加入组装器" />
             <CopyButton title="复制全部提示词" label="复制全部" text={prompt} cls="subtle" />
             <button
               className="soft"

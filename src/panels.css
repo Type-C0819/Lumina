@@ -233,7 +233,7 @@
 }
 .fields,
 .pref-content,
-.viewer aside {
+.viewer .panel > aside {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -549,7 +549,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.viewer aside {
+.viewer .panel > aside {
   width: clamp(372px, 30vw, 515px);
   background: #18191f;
   border-left: 1px solid var(--border);
@@ -653,6 +653,22 @@
   flex: 1;
   font-size: 13px;
   padding: 0 7px;
+}
+.prompt .prompt-actions {
+  margin: 0;
+  align-items: center;
+  gap: 3px;
+}
+.prompt-actions .collect-prompt {
+  color: var(--lav);
+  white-space: nowrap;
+}
+.prompt .collect-prompt {
+  flex: none;
+  min-height: 28px;
+  font-size: 12px;
+  gap: 5px;
+  background: var(--tint);
 }
 .prompt-actions svg {
   width: 16px;
@@ -853,7 +869,7 @@
   .editor-body {
     grid-template-columns: 39% minmax(0, 1fr);
   }
-  .viewer aside {
+  .viewer .panel > aside {
     width: 335px;
     padding: 18px;
   }
@@ -956,7 +972,7 @@
     flex-direction: column;
     overflow-y: auto;
   }
-  .viewer aside {
+  .viewer .panel > aside {
     width: 100%;
     overflow: visible;
     flex-shrink: 0;

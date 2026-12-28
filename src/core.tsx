@@ -300,7 +300,9 @@ export function Like({ work, cls = '' }: { work: Work; cls?: string }) {
     </button>
   )
 }
+export type ModalSurface = { dialog: HTMLDialogElement; close: () => void }
 export function Modal({
+  surface,
   close,
   children,
   cls = '',
@@ -310,18 +312,24 @@ export function Modal({
   children: ReactNode
   cls?: string
   label: string
+  surface?: (target: ModalSurface | null) => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const dismiss = useRef(close)
+  dismiss.current = close
   const click = useRef(false)
   useEffect(() => {
     const d = ref.current!
     const prev = document.activeElement as HTMLElement
     d.showModal()
+    // Opt-in overlays must be descendants of the modal; everything outside is inert.
+    surface?.({ dialog: d, close: () => dismiss.current() })
     return () => {
+      surface?.(null)
       d.close()
       prev?.focus({ preventScroll: true })
     }
-  }, [])
+  }, [surface])
   return createPortal(
     <dialog
       className={'backdrop ' + cls}

@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
 import { Layers } from 'lucide-react'
-import { useGallery, usePref, type Fields } from './core'
+import { useGallery, usePref, type Fields, type ModalSurface } from './core'
 
 export const slots = ['style_prompt', 'positive_prompt', 'negative_prompt'] as const
 export type Slot = (typeof slots)[number]
@@ -122,6 +122,7 @@ function useWorkspace(send: (fields: Prompts) => boolean) {
   const [field, focus] = useState<Slot>('positive_prompt')
   const [nai, setNai] = usePref('naiFormat', false)
   const [mode, setMode] = useState<Layout | 'dock' | 'closed'>('closed')
+  const [surface, setSurface] = useState<ModalSurface | null>(null)
   const [pulse, tick] = useState(0)
   const [storageError, warn] = useState(false)
   useEffect(() => {
@@ -146,9 +147,13 @@ function useWorkspace(send: (fields: Prompts) => boolean) {
     if (next === 'quick' || next === 'full') savePrefs((old) => ({ ...old, last: next }))
   }
   function submit(fields = materialize(plan.mix, nai)) {
-    if (send(fields) && mode !== 'dock') open('closed')
+    if (!send(fields)) return
+    surface?.close()
+    if (mode !== 'dock') open('closed')
   }
   return {
+    surface,
+    setSurface,
     prefs,
     savePrefs,
     mode,
@@ -192,7 +197,7 @@ export function Collect({
   title?: string
   selected?: Slot
 }) {
-  const { add } = useAssembly()
+  const { add, focus } = useAssembly()
   return (
     <button
       type="button"
@@ -203,6 +208,7 @@ export function Collect({
       onMouseDown={(e) => e.preventDefault()}
       onClick={(e) => {
         e.stopPropagation()
+        if (selected) focus(selected)
         const selection = window.getSelection()
         const part = selection?.toString().trim()
         const section = e.currentTarget.closest('section.prompt,.history-info>div')

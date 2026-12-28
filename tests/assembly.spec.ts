@@ -156,3 +156,63 @@ test('快速圆盘可直接选公共词条并继续在完整面板中调整', as
   await page.locator('.dial-grow').click()
   await expect(page.locator('.mix-editor .style_prompt .mix-tag')).toHaveCount(1)
 })
+
+test('作品详情中选词、翻图收集与嵌套编辑使用同一个悬浮组装器', async ({ page }) => {
+  await page.route('**/local/snapshot', async (route) => {
+    const snapshot = await (await route.fetch()).json()
+    const works = snapshot.works.slice(0, 2).map((work: object) => ({
+      ...work,
+      style_prompt: 'watercolor',
+      positive_prompt: 'violet, sunset, blue sky',
+      negative_prompt: 'noise',
+    }))
+    await route.fulfill({ json: { ...snapshot, works } })
+  })
+  await page.goto('/')
+  await page.locator('.tile .picture').first().click()
+  const view = page.getByRole('dialog', { name: '作品详情' })
+  const orb = view.getByRole('button', { name: '提示词组装器', exact: true })
+  const full = view.locator('.mix-editor')
+  await expect(orb).toBeVisible()
+  await view.locator('.p1 p').evaluate((el) => {
+    const text = el.firstChild!
+    window.getSelection()!.setBaseAndExtent(text, 8, text, 14)
+  })
+  await view.locator('.p1 .collect-prompt').click()
+  await orb.click()
+  await expect(view.locator('.dial-body .mix-tag')).toHaveCount(1)
+  await expect(view.locator('.dial-body')).toContainText('sunset')
+  await view.locator('.p2 .collect-prompt').click()
+  await expect(view.locator('.dial-body')).toContainText('noise')
+  await view.locator('.dial-grow').click()
+  await full.getByRole('button', { name: 'noise', exact: true }).click()
+  await expect(page.getByLabel('标签内容')).toHaveValue('noise')
+  await page.keyboard.press('Escape')
+  await expect(page.getByLabel('标签内容')).not.toBeAttached()
+  await expect(full).toBeVisible()
+  await full.getByRole('button', { name: '文本模式' }).click()
+  const title = view.locator('.work-title h2')
+  const first = await title.textContent()
+  await view.getByLabel('组装主体正向词').press('ArrowRight')
+  await expect(title).toHaveText(first!)
+  await shot(page, 'detail-mix')
+  await page.keyboard.press('Escape')
+  await expect(full).not.toBeAttached()
+  await view.getByRole('button', { name: '下一幅' }).click()
+  await expect(title).not.toHaveText(first!)
+  await view.getByRole('button', { name: '全部提示词加入组装器' }).click()
+  await orb.click()
+  await expect(view.getByLabel('组装主体正向词')).toHaveValue('sunset, violet, sunset, blue sky')
+  await full.getByTitle('固定侧栏').click()
+  await expect(full).toHaveClass(/docked/)
+  await shot(page, 'detail-dock')
+  expect((await view.locator('.panel').boundingBox())!.width).toBeLessThanOrEqual(
+    (await full.boundingBox())!.x + 1
+  )
+  await full.getByTitle('解除侧栏').click()
+  await full.locator('.mix-go').click()
+  await expect(view).not.toBeAttached()
+  await expect(page.getByLabel('风格正向词', { exact: true })).toHaveValue('watercolor')
+  await expect(page.getByLabel('反向词', { exact: true })).toHaveValue('noise, noise')
+  await expect(page.locator('.mix-orb')).toHaveCount(1)
+})
