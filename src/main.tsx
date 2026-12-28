@@ -62,6 +62,7 @@ import { Editor, type Draft } from './Editor'
 import { Viewer } from './Viewer'
 import { Preferences } from './Preferences'
 import { Generator, StylePresetForm } from './Generator'
+import { FloatingComposer } from './FloatingComposer'
 import {AssemblyProvider, merged, Collect,type Prompts} from './assembly'
 import { DictionaryProvider, Lexicon } from './Lexicon'
 import './style.css'
@@ -1011,6 +1012,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
               />
             )}
           </div>
+          {snapshot.revision !== '' && <FloatingComposer />}
         </MotionConfig>
       </DictionaryProvider></AssemblyProvider>
     </AppContext.Provider>

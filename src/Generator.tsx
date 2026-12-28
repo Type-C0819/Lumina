@@ -315,7 +315,8 @@ export function Generator({
   }, [previewId, focusedPreviewIndex, previews, single])
   useEffect(() => magnify(1), [focusedPreviewIndex, lightboxOpen])
   useKey((e) => {
-    if (e.ctrlKey && e.key === 'Enter' && !document.querySelector('dialog[open]') && !e.repeat) {
+    if (e.target instanceof Element && e.target.closest('.mix-editor,.mix-dial,.mix-anchor')) return
+    if (e.ctrlKey && !e.isComposing && e.key === 'Enter' && !document.querySelector('dialog[open]') && !e.repeat) {
       e.preventDefault()
       document.querySelector<HTMLButtonElement>('.studio-generate')?.click()
     }

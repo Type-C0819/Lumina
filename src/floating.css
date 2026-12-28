@@ -1,0 +1,789 @@
+/* Floating launcher and its two direct, keyboard-accessible entry points. */
+.mix-anchor,
+.mix-editor,
+.mix-dial {
+  position: fixed;
+  z-index: 35;
+  isolation: isolate;
+  line-height: 1.5;
+}
+.mix-anchor {
+  z-index: 36;
+  border-radius: 50%;
+}
+.mix-orb {
+  touch-action: none;
+  user-select: none;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 11%, #eee5ff, #c7adff 40%, #9873ea 95%);
+  box-shadow:
+    0 5px 17px #10062873,
+    0 0 25px #a882ff44,
+    inset 0 0 0 1.5px #ffffff70,
+    0 0 0 4px #1a1825;
+  color: #30214f;
+}
+.mix-orb svg {
+  height: 50%;
+  width: 50%;
+  stroke-width: 2.2;
+}
+.mix-orb b {
+  position: absolute;
+  top: -6px;
+  right: -3px;
+  background: #332544;
+  color: #f5eaff;
+  font-size: 11px;
+  border: 1.5px solid #d4bbff;
+  padding-inline: 4px;
+  min-width: 20px;
+  border-radius: 12px;
+  line-height: 18px;
+  animation: mix-pulse 0.26s ease-out;
+}
+@keyframes mix-pulse {
+  from {
+    scale: 1.5;
+  }
+  to {
+    scale: 1;
+  }
+}
+.mix-anchor.rest:not(:hover, :focus-within, .moving) .mix-orb {
+  opacity: var(--idle);
+  transition: opacity 0.45s 1.2s;
+}
+.mix-choices {
+  position: absolute;
+  right: 100%;
+  width: 143px;
+  padding: 6px 12px 6px 6px;
+  display: grid;
+  gap: 3px;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    visibility 0.14s,
+    opacity 0.14s;
+}
+.mix-choices:before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 6px 0 0;
+  border-radius: 16px;
+  background: #23212efa;
+  border: 1px solid #ffffff26;
+  box-shadow: 0 10px 40px #07060988;
+}
+.left .mix-choices {
+  right: auto;
+  left: 100%;
+  padding: 6px 6px 6px 12px;
+}
+.left .mix-choices:before {
+  inset: 0 0 0 6px;
+}
+.mix-anchor:not(.moving):is(:hover, :focus-within) .mix-choices {
+  visibility: visible;
+  opacity: 1;
+  transition-delay: 0.15s;
+}
+.mix-choices button {
+  height: 42px;
+  font-size: 13px;
+}
+.mix-choices svg {
+  color: var(--lav);
+}
+.mix-choices button:hover,
+.mix-more button:hover,
+.mix-tools button:enabled:hover,
+.mix-title button:hover,
+.mix-plan button:hover,
+.mix-editor footer div button:enabled:hover,
+.dial-grow:hover,
+.dial-ops > button:hover,
+.dial-name button:hover {
+  background: #ffffff0f;
+  color: white;
+}
+.mix-dial,
+.mix-editor {
+  background:
+    radial-gradient(ellipse 80% 85% at 45% -15%, #48376266, transparent 68%),
+    linear-gradient(130deg, #23222cf7, #17171ff7);
+  backdrop-filter: blur(27px) saturate(0.7);
+  box-shadow:
+    0 10px 44px 9px #08081499,
+    0 2px 8px #07060988,
+    inset 0 0 0 1px #7e739499,
+    inset 0 1px 2px #faf1ff27,
+    inset 0 0 32px #c2b7ff0c;
+  color: #f4f1ff;
+}
+:is(.mix-dial, .mix-editor) .style_prompt {
+  --accent: #c7a0ff;
+  --tint: #342a45;
+  --line: #58416e;
+  --ink: #e3caff;
+}
+:is(.mix-dial, .mix-editor) .positive_prompt {
+  --accent: #93caff;
+  --tint: #26354b;
+  --line: #405b80;
+  --ink: #c5dfff;
+}
+:is(.mix-dial, .mix-editor) .negative_prompt {
+  --accent: #ff9aaf;
+  --tint: #432c37;
+  --line: #69424f;
+  --ink: #ffc6d3;
+}
+.mix-chips {
+  display: flex;
+  align-content: start;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.mix-tag {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  background: var(--tint);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 550;
+  overflow: hidden;
+  min-height: 30px;
+}
+.mix-tag[data-duplicate='true'] {
+  border-style: dashed;
+  border-color: #e4b566;
+}
+.mix-tag:hover {
+  border-color: var(--accent);
+}
+.mix-tag button {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  padding: 5px 0 5px 11px;
+  cursor: grab;
+  border-radius: 0;
+}
+.mix-tag button:last-child {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  padding: 5px 3px 5px 0;
+  cursor: pointer;
+  color: var(--accent);
+  opacity: 0.75;
+}
+.mix-tag button:focus-visible {
+  outline-offset: -2px;
+}
+.mix-tag button:last-child:hover {
+  opacity: 1;
+  color: white;
+}
+.mix-tag svg {
+  width: 13px;
+  height: 13px;
+}
+.mix-add {
+  height: 30px;
+  width: 32px;
+  border: 1px dashed #aaa3c470;
+  color: #beb9cc;
+  border-radius: 7px;
+}
+.mix-add:hover {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.mix-go {
+  font-weight: 750;
+  gap: 10px;
+  background: linear-gradient(109deg, #b499ff, #dfcaff);
+  color: #261b39;
+  box-shadow:
+    0 2px 18px #aa92ff26,
+    inset 0 1px 0 #ffffff66;
+}
+.mix-go:enabled:hover {
+  filter: brightness(1.08);
+}
+.mix-tools,
+.dial-ops,
+.mix-title,
+.mix-plan,
+.mix-format,
+.mix-format div,
+.mix-format small,
+.mix-section,
+.mix-editor footer > div {
+  display: flex;
+  align-items: center;
+}
+.mix-tools {
+  color: #c1bdcf;
+  gap: 2px;
+}
+.mix-tools button,
+.dial-ops > button,
+.mix-editor footer div button,
+.mix-format button {
+  height: 30px;
+  gap: 6px;
+  padding: 0 7px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.mix-tools svg,
+.dial-ops svg,
+.mix-editor footer div svg,
+.mix-format svg {
+  width: 16px;
+  height: 16px;
+}
+/* Quick mode: all geometry is in 440px design coordinates; scale the whole dial on small screens. */
+.mix-dial {
+  width: 440px;
+  height: 440px;
+  border-radius: 50%;
+  transform-origin: top left;
+}
+.mix-dial .mix-arcs {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  stroke-width: 1;
+}
+.mix-arcs path {
+  pointer-events: auto;
+  cursor: pointer;
+  fill: var(--accent);
+  stroke: var(--accent);
+  fill-opacity: 0.09;
+  stroke-opacity: 0.35;
+}
+.mix-arcs path[data-active='true'],
+.mix-arcs path:hover {
+  fill-opacity: 0.2;
+  stroke-width: 1.5;
+  stroke-opacity: 0.95;
+}
+.mix-arc {
+  position: absolute;
+  width: 84px;
+  height: 52px;
+  flex-direction: column;
+  gap: 3px;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--accent);
+}
+.mix-arc b {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 17px;
+  min-width: 17px;
+  background: #ffffff13;
+  border-radius: 9px;
+}
+.mix-arc.segment0 {
+  left: 45px;
+  top: 76px;
+}
+.mix-arc.segment1 {
+  left: 178px;
+  top: 17px;
+}
+.mix-arc.segment2 {
+  right: 45px;
+  top: 76px;
+}
+.segment0 span {
+  transform: translateX(-7px);
+}
+.segment2 span {
+  transform: translateX(7px);
+}
+.dial-name {
+  position: absolute;
+  top: 94px;
+  left: 135px;
+  width: 170px;
+  text-align: center;
+}
+.dial-name small {
+  display: block;
+  color: #b9b4cb;
+  letter-spacing: 1px;
+  font-size: 12px;
+}
+.dial-name button {
+  max-width: 100%;
+  height: 32px;
+  padding: 0 6px;
+  font-size: 16px;
+  gap: 4px;
+}
+.dial-name strong,
+.mix-plan span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dial-name svg,
+.dial-grow svg {
+  width: 15px;
+  height: 15px;
+  color: #c3bdd5;
+}
+.dial-grow {
+  position: absolute;
+  top: 119px;
+  right: 106px;
+  width: 28px;
+  height: 28px;
+}
+.dial-body {
+  position: absolute;
+  top: 160px;
+  left: 32px;
+  width: 376px;
+  height: 115px;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  padding: 2px;
+}
+.dial-body .mix-chips {
+  justify-content: center;
+  gap: 7px;
+}
+.dial-body :is(.mix-tag, .mix-add) {
+  border-radius: 22px;
+}
+.dial-body .mix-tag {
+  min-height: 31px;
+}
+.dial-ops {
+  position: absolute;
+  top: 286px;
+  left: 68px;
+  width: 304px;
+  justify-content: center;
+  gap: 4px;
+}
+.dial-ops .mix-tools {
+  gap: 5px;
+}
+.dial-ops .mix-tools button:first-child {
+  color: #bfdaff;
+}
+.mix-more {
+  position: absolute;
+  right: 64px;
+  top: 194px;
+  background: #302d40;
+  box-shadow: 0 6px 25px #05041180;
+  z-index: 1;
+  display: grid;
+  border: 1px solid #ffffff22;
+  padding: 6px;
+  border-radius: 13px;
+}
+.mix-more button {
+  padding: 8px 16px;
+  font-size: 13px;
+}
+.mix-dial .mix-go {
+  position: absolute;
+  top: 343px;
+  left: 122px;
+  width: 196px;
+  height: 44px;
+  border-radius: 30px;
+}
+.dial-collapse {
+  position: absolute;
+  bottom: 6px;
+  left: 184px;
+  width: 72px;
+  height: 34px;
+  color: #928da6;
+}
+.dial-collapse:hover {
+  color: white;
+}
+.dial-collapse svg {
+  width: 54px;
+  height: 24px;
+  transform: scaleX(2.6);
+  stroke-width: 3;
+}
+/* Full mode */
+.mix-editor {
+  display: flex;
+  flex-direction: column;
+  border-radius: 23px;
+  padding: 0 2px;
+  background: linear-gradient(140deg, #2c2839ee, #202028f7 42%, #18181ff7);
+}
+.mix-title {
+  min-height: 62px;
+  gap: 3px;
+  padding: 0 16px;
+}
+.mix-title > b {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  font-size: 18px;
+  gap: 10px;
+  touch-action: none;
+  user-select: none;
+  cursor: move;
+}
+.mix-title button,
+.mix-plan button:last-child {
+  width: 34px;
+  height: 34px;
+  color: #c2bdce;
+}
+.mix-title b svg {
+  color: #9992ab;
+}
+.mix-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  padding: 0 20px 14px;
+}
+.mix-plan {
+  background: #ffffff0a;
+  padding: 8px 6px;
+  border: 1px solid #ffffff1a;
+  border-radius: 14px;
+}
+.mix-plan button:first-child {
+  flex: 1;
+  justify-content: start;
+  padding: 2px 6px;
+  text-align: left;
+  font-weight: 700;
+  gap: 12px;
+}
+.mix-plan img {
+  width: 38px;
+  height: 38px;
+}
+.mix-plan small {
+  display: block;
+  color: #aba6bb;
+  margin-bottom: 2px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.mix-plan svg {
+  margin-left: auto;
+}
+.mix-plan button:last-child svg {
+  margin: auto;
+  color: var(--lav);
+}
+.mix-format,
+.mix-section,
+.mix-editor footer > div {
+  justify-content: space-between;
+  gap: 4px;
+}
+.mix-format {
+  margin-top: 17px;
+  flex-wrap: wrap;
+}
+.mix-format div {
+  padding: 3px;
+  background: #16161e;
+  border: 1px solid #ffffff12;
+  border-radius: 10px;
+}
+.mix-format button {
+  color: #bcb8cb;
+  border-radius: 7px;
+  padding: 0 10px;
+}
+.mix-format button[aria-pressed='true'] {
+  background: #3d3451;
+  color: #dac7ff;
+  box-shadow: inset 0 0 0 1px #ab8fdd41;
+}
+.mix-format small {
+  gap: 5px;
+  color: #bfbacb;
+}
+.mix-format small svg {
+  width: 14px;
+  height: 14px;
+  color: #85cdb8;
+}
+.mix-section {
+  margin: 18px 0 9px;
+}
+.mix-section > button {
+  font-weight: 700;
+  font-size: 15px;
+  gap: 7px;
+  white-space: nowrap;
+}
+.mix-section > button svg {
+  color: var(--accent);
+}
+.mix-section > button small {
+  font-size: 11px;
+  min-width: 19px;
+  line-height: 20px;
+  background: var(--tint);
+  color: var(--accent);
+  border-radius: 6px;
+}
+.mix-section > button[aria-pressed='true'] {
+  color: var(--ink);
+}
+.mix-editor .mix-chips,
+.mix-editor textarea {
+  width: 100%;
+  background: #111117bd;
+  border-radius: 13px;
+  border: 1px solid #ffffff1c;
+  padding: 12px;
+  min-height: 80px;
+  line-height: 1.65;
+}
+.mix-editor .positive_prompt .mix-chips {
+  min-height: 118px;
+}
+.mix-editor textarea {
+  resize: vertical;
+  display: block;
+  font-size: 13px;
+  outline-color: var(--accent);
+}
+.mix-editor footer {
+  padding: 0 20px 20px;
+}
+.mix-editor footer div {
+  padding: 11px 0;
+  border-top: 1px solid #ffffff1c;
+  color: #c2bdce;
+}
+.mix-editor footer div button:last-child {
+  color: #d8c4ff;
+  font-weight: 700;
+}
+.mix-editor .mix-go {
+  width: 100%;
+  height: 48px;
+  position: relative;
+  border-radius: 12px;
+}
+.mix-editor .mix-go svg:last-child {
+  position: absolute;
+  right: 16px;
+}
+.mix-resize {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  width: 18px;
+  height: 18px;
+  touch-action: none;
+  cursor: nesw-resize;
+  background: linear-gradient(
+    45deg,
+    transparent 30%,
+    #ffffff50 30% 35%,
+    transparent 35% 45%,
+    #ffffff50 45% 50%,
+    transparent 50%
+  );
+}
+.mix-editor.left .mix-resize {
+  left: auto;
+  right: 6px;
+  transform: scaleX(-1);
+  cursor: nwse-resize;
+}
+.mix-editor.docked {
+  right: 0;
+  top: 77px;
+  bottom: 0;
+  width: var(--dock);
+  border-radius: 0;
+  box-shadow: inset 1px 0 #ffffff1a;
+  z-index: 11;
+}
+.mix-docked main.container {
+  width: calc(96% - var(--dock));
+  margin-left: 2%;
+  max-width: none;
+}
+.mix-docked main.generator-main {
+  margin-left: 0;
+  width: calc(100% - var(--dock));
+}
+.mix-docked .lex-page .composer {
+  display: none;
+}
+.mix-docked .lex-page .dict-workspace {
+  grid-template-columns: 214px minmax(0, 1fr);
+}
+.mix-docked .lex-page .private-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mix-docked .lex-page .personal-library {
+  grid-column: 1/-1;
+}
+.mix-docked .lex-page .dict-hint {
+  display: none;
+}
+.mix-dialog > .panel {
+  width: 470px;
+  background: linear-gradient(135deg, #282531, #1a1a23);
+}
+.mix-dialog form,
+.plan-list {
+  display: grid;
+  gap: 15px;
+  padding: 22px;
+  overflow: auto;
+}
+.mix-dialog label {
+  display: grid;
+  gap: 10px;
+}
+.mix-dialog :is(input, textarea, select),
+.orb-settings select {
+  width: 100%;
+  font: inherit;
+  line-height: 1.6;
+  background: #14131b;
+  border: 1px solid #ffffff1f;
+  padding: 10px;
+  border-radius: 10px;
+  outline-color: var(--lav);
+  resize: vertical;
+}
+.plan-list {
+  gap: 5px;
+}
+.plan-list button {
+  justify-content: flex-start;
+  text-align: left;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.plan-list button:is([aria-pressed='true'], :hover) {
+  background: #b18afa20;
+  color: #d5beff;
+}
+.plan-list button svg:last-child {
+  margin-left: auto;
+}
+.mix-dialog .modal-foot {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-inline: 14px;
+}
+.orb-settings label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.orb-settings select {
+  width: auto;
+  padding: 6px 10px;
+}
+.orb-settings input {
+  accent-color: var(--lav);
+  flex-basis: 40%;
+}
+.orb-settings > .link {
+  margin-top: 16px;
+}
+@media (max-height: 760px), (max-width: 480px) {
+  .mix-title {
+    min-height: 48px;
+    padding: 0 10px;
+  }
+  .mix-title > b {
+    font-size: 16px;
+    gap: 5px;
+  }
+  .mix-scroll {
+    padding: 0 12px 12px;
+  }
+  .mix-section {
+    margin: 12px 0 6px;
+  }
+  .mix-editor footer {
+    padding: 0 14px 14px;
+  }
+  .mix-editor .mix-go {
+    height: 40px;
+  }
+  .mix-editor footer div {
+    padding: 5px 0;
+  }
+  .mix-plan {
+    padding: 4px;
+  }
+  .mix-section > button {
+    font-size: 14px;
+  }
+  .mix-tools button {
+    padding-inline: 5px;
+  }
+  .mix-format button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 480px) {
+  .mix-dialog form {
+    padding: 12px;
+  }
+  .mix-dialog .spread {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .mix-dialog .spread button {
+    padding: 8px;
+    font-size: 12px;
+  }
+  .mix-format small {
+    display: none;
+  }
+}

@@ -36,7 +36,8 @@ export function appendPrompts(original: string, parts: string[]) {
 export function renderSlot(items: Piece[], nai: boolean) {
   return items.reduce((s, item) => {
     const t = output(item, nai)
-    return item.separator !== undefined && s ? s + item.separator + t : appendPrompts(s, [t])
+    if (!s) return t
+    return item.separator !== undefined ? s + item.separator + t : appendPrompts(s, [t])
   }, '')
 }
 // Split only top-level commas. Preserve exact delimiters and opaque weighted recipes.
@@ -91,7 +92,7 @@ export function collect(mix: Mix, fields: Prompts, title?: string) {
   return next
 }
 export type Layout = 'quick' | 'full'
-const defaults = {
+export const orbDefaults = {
   enabled: true,
   hover: true,
   snap: true,
@@ -112,7 +113,7 @@ const defaults = {
 export type Plan = { id: string; name: string; mix: Mix }
 function useWorkspace(send: (fields: Prompts) => boolean) {
   const { snapshot, notify } = useGallery()
-  const [prefs, savePrefs] = usePref('orb-v1', defaults)
+  const [prefs, savePrefs] = usePref('orb-v1', orbDefaults)
   const [plans, savePlans] = usePref<Plan[]>(`plans:${snapshot.path}:${snapshot.work_mode}`, [
     { id: 'initial', name: '未命名方案', mix: emptyMix() },
   ])

@@ -1,3 +1,4 @@
+import { orbDefaults, useAssembly } from './assembly'
 import { useRef, useState } from 'react'
 import {
   Archive,
@@ -78,6 +79,7 @@ export function Preferences({
   quiet,
   setQuiet,
 }: Props) {
+  const { prefs, savePrefs, open } = useAssembly()
   const [tab, choose] = useState(showTrash ? 2 : 0)
   const { snapshot, refresh, notify, change } = useGallery()
   const [confirm, ask] = useState<{ text: string; ok: string; run: () => void } | null>(null)
@@ -96,7 +98,13 @@ export function Preferences({
           : 0) || b.deleted_at!.localeCompare(a.deleted_at!)
     )
   const base = location.origin + '/api/v1'
-  const mcpConfig = mcpInfo ? JSON.stringify({ mcpServers: { lumina: { command: mcpInfo.command, args: mcpInfo.args } } }, null, 2) : ''
+  const mcpConfig = mcpInfo
+    ? JSON.stringify(
+        { mcpServers: { lumina: { command: mcpInfo.command, args: mcpInfo.args } } },
+        null,
+        2
+      )
+    : ''
   async function task(fn: () => Promise<void>) {
     setBusy(true)
     try {
@@ -144,7 +152,13 @@ export function Preferences({
             <button
               key={t}
               disabled={busy}
-              onClick={() => { choose(i); if (i === 4) void api<typeof mcpInfo>('mcp/info').then(setMcpInfo).catch((error) => notify(errorText(error))) }}
+              onClick={() => {
+                choose(i)
+                if (i === 4)
+                  void api<typeof mcpInfo>('mcp/info')
+                    .then(setMcpInfo)
+                    .catch((error) => notify(errorText(error)))
+              }}
               className={tab === i ? 'active' : ''}
             >
               <I />
@@ -194,6 +208,83 @@ export function Preferences({
                   </button>
                 ))}
               </div>
+              <h3>提示词组装器</h3>
+              <Toggle
+                title="显示悬浮球"
+                desc="单击按偏好展开，右键直接打开另一种模式。关闭不会清除方案。"
+                on={prefs.enabled}
+                set={(enabled) => {
+                  if (!enabled) open('closed')
+                  savePrefs({ ...prefs, enabled })
+                }}
+              />
+              {prefs.enabled && (
+                <div className="orb-settings">
+                  <label>
+                    单击展开
+                    <select
+                      value={prefs.mode}
+                      onChange={(e) =>
+                        savePrefs({ ...prefs, mode: e.target.value as typeof prefs.mode })
+                      }
+                    >
+                      <option value="last">记住上次模式</option>
+                      <option value="quick">快速圆盘</option>
+                      <option value="full">完整面板</option>
+                    </select>
+                  </label>
+                  <Toggle
+                    title="悬停选择"
+                    desc="移到悬浮球上，直接选择快速或完整展开。"
+                    on={prefs.hover}
+                    set={(hover) => savePrefs({ ...prefs, hover })}
+                  />
+                  <Toggle
+                    title="自动贴边"
+                    desc="拖动结束后吸附到最近的屏幕边缘。"
+                    on={prefs.snap}
+                    set={(snap) => savePrefs({ ...prefs, snap })}
+                  />
+                  <label>
+                    悬浮球大小 · {prefs.size}px
+                    <input
+                      type="range"
+                      min={36}
+                      max={68}
+                      value={prefs.size}
+                      onChange={(e) => savePrefs({ ...prefs, size: +e.target.value })}
+                    />
+                  </label>
+                  <Toggle
+                    title="闲置淡化"
+                    desc="收起后降低不透明度，减少画面遮挡。"
+                    on={prefs.fade}
+                    set={(fade) => savePrefs({ ...prefs, fade })}
+                  />
+                  {prefs.fade && (
+                    <label>
+                      闲置不透明度 · {prefs.opacity}%
+                      <input
+                        type="range"
+                        min={30}
+                        max={100}
+                        value={prefs.opacity}
+                        onChange={(e) => savePrefs({ ...prefs, opacity: +e.target.value })}
+                      />
+                    </label>
+                  )}
+                  <button
+                    className="link"
+                    onClick={() => {
+                      open('closed')
+                      savePrefs(orbDefaults)
+                    }}
+                  >
+                    <RotateCcw />
+                    恢复组装器默认布局与偏好
+                  </button>
+                </div>
+              )}
               <h3>键盘快捷键</h3>
               <p>
                 搜索 Ctrl + K　·　添加 N　·　粘贴 Ctrl + V<br />
@@ -214,7 +305,9 @@ export function Preferences({
                 <CopyButton text={snapshot.path} title="复制存储位置" />
               </div>
               <h3>导出画廊</h3>
-              {snapshot.work_mode && <p>上方仅统计可见作品。完整备份仍包含工作模式隐藏的作品和提示词。</p>}
+              {snapshot.work_mode && (
+                <p>上方仅统计可见作品。完整备份仍包含工作模式隐藏的作品和提示词。</p>
+              )}
               <p>将个人原图、三类提示词、收藏与生成信息打包为 ZIP。回收站、示例和接口密钥不会打包。</p>
               <button
                 disabled={busy || (!mine.length && !snapshot.work_mode)}
@@ -373,13 +466,27 @@ export function Preferences({
           )}
           {tab === 4 && (
             <>
-              <p>MCP 使用本机 stdio，不经过画廊 HTTP API 传递图片。机器人调用生成工具后，Lumina 会先保存原图到当前画廊，再返回作品编号和本机文件路径；生成请求不会自动重试。</p>
-              <p>先在「生图工坊」保存 API 地址、Key 和模型。然后将下面配置合并到你的 MCP 客户端配置。Key 已单独保存在本机，不需要写入 MCP 配置文件。</p>
+              <p>
+                MCP 使用本机 stdio，不经过画廊 HTTP API 传递图片。机器人调用生成工具后，Lumina
+                会先保存原图到当前画廊，再返回作品编号和本机文件路径；生成请求不会自动重试。
+              </p>
+              <p>
+                先在「生图工坊」保存 API 地址、Key 和模型。然后将下面配置合并到你的 MCP 客户端配置。Key
+                已单独保存在本机，不需要写入 MCP 配置文件。
+              </p>
               {mcpConfig ? <pre className="mcp-config">{mcpConfig}</pre> : <p>正在读取本机启动路径…</p>}
-              {mcpConfig && <CopyButton text={mcpConfig} title="复制 MCP 配置" label="复制 MCP 配置" cls="primary" />}
+              {mcpConfig && (
+                <CopyButton text={mcpConfig} title="复制 MCP 配置" label="复制 MCP 配置" cls="primary" />
+              )}
               <h3>提供的工具</h3>
-              <div className="endpoints"><code>generate_image</code>生图并直接归档<code>search_gallery</code>查找作品<code>list_styles</code>读取正反画风配对<code>list_characters</code>读取角色<code>search_my_prompts</code>查自定义词库<code>search_prompt_dictionary</code>查离线法典</div>
-              <p>配置修改后重启 MCP 客户端即可。详细说明见画廊目录中的 <b>MCP接入.md</b>。</p>
+              <div className="endpoints">
+                <code>generate_image</code>生图并直接归档<code>search_gallery</code>查找作品
+                <code>list_styles</code>读取正反画风配对<code>list_characters</code>读取角色
+                <code>search_my_prompts</code>查自定义词库<code>search_prompt_dictionary</code>查离线法典
+              </div>
+              <p>
+                配置修改后重启 MCP 客户端即可。详细说明见画廊目录中的 <b>MCP接入.md</b>。
+              </p>
             </>
           )}
         </div>
