@@ -189,7 +189,7 @@ class LexiconTest(unittest.TestCase):
                 fresh.info()
             self.assertFalse(fresh.path.exists())
 
-    def test_dictionary_is_not_a_bot_endpoint_or_an_artwork(self):
+    def test_bot_dictionary_search_is_separate_from_artworks(self):
         self.catalog.sync()
         with patch.dict(os.environ, {"LUMINA_LEXICON": str(self.catalog.directory)}):
             app = create_app(self.root / "gallery")
@@ -197,9 +197,12 @@ class LexiconTest(unittest.TestCase):
         with TestClient(app) as client:
             token = client.post("/local/bot/rotate", headers=ui).json()["token"]
             bot = {"Authorization": f"Bearer {token}"}
-            self.assertEqual(
-                client.get("/api/v1/lexicon", headers=bot).status_code, 404
-            )
+            url = "/api/v1/lexicon"
+            self.assertEqual(client.get(url).status_code, 401)
+            result = client.get(url, headers=bot, params={"query": "蓝瞳", "kind": "general"}).json()
+            self.assertEqual(result["total"], 1)
+            self.assertEqual(result["items"][0]["prompt"], "blue_eyes")
+            self.assertEqual(client.get(url + "?limit=31", headers=bot).status_code, 422)
             self.assertEqual(client.get("/local/lexicon", headers=bot).status_code, 403)
             self.assertEqual(
                 client.get("/api/v1/styles", headers=bot).json()["total"], 0

@@ -562,6 +562,38 @@ def create_app(path=None, default_demo="auto"):
     def one(key: str):
         return db.one(key, True)
 
+    @app.get("/api/v1/lexicon")
+    def api_lexicon(
+        query: str = Query("", max_length=200),
+        kind: Literal["", "book", "general", "artist", "series", "character", "meta"] = "",
+        limit: int = Query(20, ge=1, le=30),
+        offset: int = Query(0, ge=0),
+    ):
+        return catalog.search(Lookup(query=query, kind=kind, limit=limit, offset=offset))
+
+    @app.get("/api/v1/prompts")
+    def api_prompts(
+        query: str = Query("", max_length=200),
+        kind: Literal["", "character", "pose", "action", "scene", "outfit", "expression", "prop", "custom"] = "",
+        limit: int = Query(20, ge=1, le=30),
+        offset: int = Query(0, ge=0),
+    ):
+        items = db.personal_prompts(query, kind)
+        return {"total": len(items), "items": items[offset : offset + limit]}
+
+    @app.get("/api/v1/characters")
+    def api_characters(
+        query: str = Query("", max_length=200),
+        limit: int = Query(20, ge=1, le=30),
+        offset: int = Query(0, ge=0),
+    ):
+        with db.session() as conn:
+            names = set(character_names(conn))
+        names.update(item["name"] for item in db.personal_prompts(kind="character"))
+        needle = query.strip().casefold()
+        matches = sorted(name for name in names if needle in name.casefold())
+        return {"total": len(matches), "items": matches[offset : offset + limit]}
+
     @app.get("/api/v1/works")
     @app.get("/api/v1/styles")
     def api_list(

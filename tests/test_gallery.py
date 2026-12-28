@@ -405,6 +405,18 @@ class GalleryTest(unittest.TestCase):
         self.local("demo/hide")
         self.assertEqual(self.state()["works"], [])
 
+    def test_bot_prompt_and_character_search(self):
+        headers = self.bot()
+        for route in ("prompts", "characters"):
+            self.assertEqual(self.client.get("/api/v1/" + route).status_code, 401)
+        self.add(character_name="Alice")
+        for name, kind in [("Alice", "character"), ("Alina", "character"), ("Alps", "scene")]:
+            self.local("personal-prompts", json={"name": name, "kind": kind, "positive_prompt": "sky"})
+        data = self.client.get("/api/v1/characters?query=AL&offset=1&limit=1", headers=headers).json()
+        self.assertEqual(data, {"total": 2, "items": ["Alina"]})
+        data = self.client.get("/api/v1/prompts?query=sky&kind=scene", headers=headers).json()
+        self.assertEqual([item["name"] for item in data["items"]], ["Alps"])
+
     def test_bot_contract(self):
         api = "/api/v1/"
         c = self.client

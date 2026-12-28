@@ -418,7 +418,7 @@ export function Preferences({
           {tab === 3 && (
             <>
               <p>
-                允许同一台电脑上的 QQ 机器人存入图片、读取作品与画风。只监听本机，不提供编辑或删除接口。
+                允许同一台电脑上的 QQ 机器人存入图片、读取作品、画风、离线词典、个人提示词与角色名。只监听本机，不提供编辑或删除接口。
               </p>
               <div className="api-line">
                 <code>{base}</code>
@@ -459,6 +459,9 @@ export function Preferences({
                 <code>POST /works</code>上传作品（角色名：character_name）<code>GET /styles?q=</code>
                 查找画风
                 <code>GET /works?q=</code>搜索作品
+                <code>GET /lexicon?query=</code>查离线词典
+                <code>GET /prompts?query=</code>查个人提示词
+                <code>GET /characters?query=</code>查角色名
               </div>
               <p>
                 字段和接入示例见画廊目录中的 <b>机器人接入.md</b>。使用时请保持画廊服务运行。

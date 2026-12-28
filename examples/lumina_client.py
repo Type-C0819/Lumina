@@ -66,6 +66,15 @@ class Lumina:
     async def works(self, q: str = "", **filters: Any) -> dict:
         return (await self._call("works", params={"q": q, **filters})).json()
 
+    async def lexicon(self, query: str = "", **filters: Any) -> dict:
+        return (await self._call("lexicon", params={"query": query, **filters})).json()
+
+    async def prompts(self, query: str = "", **filters: Any) -> dict:
+        return (await self._call("prompts", params={"query": query, **filters})).json()
+
+    async def characters(self, query: str = "", **filters: Any) -> dict:
+        return (await self._call("characters", params={"query": query, **filters})).json()
+
     async def image(self, work_id: str, *, thumbnail: bool = True) -> bytes:
         if len(work_id) != 32 or any(ch not in "0123456789abcdef" for ch in work_id):
             raise ValueError("请使用画廊返回的作品 ID")
