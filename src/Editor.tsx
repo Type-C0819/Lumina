@@ -1,4 +1,4 @@
-import {merged} from './assembly'
+import { merged } from './assembly'
 import { useEffect, useRef, useState } from 'react'
 import {
   BookOpen,
@@ -32,7 +32,7 @@ import {
   type Work,
   type Style,
 } from './core'
-import { Lexicon, appendPrompts, type PromptField } from './Lexicon'
+import { Lexicon, type PromptField } from './Lexicon'
 import { suggestStyleName } from './Generator'
 
 export type Draft = {

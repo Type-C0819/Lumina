@@ -306,6 +306,8 @@ def update_profiles(store, action, pid=None, data=None):
             if not name or any(p != pid and o['name'] == name for p, o in items.items()):
                 raise HTTPException(422, '服务名称不能为空或重复')
             models = data.get('models') or []
+            if any(not mid.strip() or len(mid) > 256 for mid in models):
+                raise HTTPException(422, '模型 ID 无效')
             items[pid] = dict(draft, api_key=_protect_key(draft['api_key']), name=name, models=models)
             group['active'] = pid
         else:
@@ -347,7 +349,11 @@ def list_models(store, base_url='', protocol=None, *, draft=None):
     try:
         data = json.loads(raw)
         models = data.get("data", [])
-        result = sorted({str(item["id"]) for item in models if isinstance(item, dict) and item.get("id")})
+        # Do not persist or display a relay's accidental credential echo as a model ID.
+        result = sorted({item["id"].strip() for item in models
+                         if isinstance(item, dict) and isinstance(item.get("id"), str)
+                         and item["id"].strip() and len(item["id"]) <= 256
+                         and not (key and (key == item["id"].strip() or (len(key) >= 6 and key in item["id"])))})
     except (ValueError, TypeError, AttributeError, KeyError):
         raise HTTPException(502, "模型接口返回格式无法识别") from None
     if not result:

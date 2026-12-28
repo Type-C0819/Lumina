@@ -1,4 +1,4 @@
-import { useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Compare } from './Compare'
 import { Album, TrashHint } from './Albums'
@@ -60,16 +60,17 @@ import {
 import { Spotlight, Styles, Wall } from './Exhibit'
 import { Editor, type Draft } from './Editor'
 import { Viewer } from './Viewer'
-import { Preferences } from './Preferences'
-import { Generator, StylePresetForm } from './Generator'
+import { Generator, StylePresetForm, type StudioDraft } from './Generator'
 import { FloatingComposer } from './FloatingComposer'
-import {AssemblyProvider, merged, Collect,type Prompts} from './assembly'
+import { AssemblyProvider, merged, Collect, type Prompts } from './assembly'
 import { DictionaryProvider, Lexicon } from './Lexicon'
 import './style.css'
 import './panels.css'
 import './albums.css'
 import './lexicon.css'
 import './history.css'
+
+const Preferences = lazy(() => import('./Preferences').then((m) => ({ default: m.Preferences })))
 
 const pages = [
   { title: '作品画廊', Icon: Images },
@@ -133,6 +134,9 @@ function App() {
       window.removeEventListener('focus', check)
     }
   }, [snapshot.revision, offline, refresh])
+  // Wait for the storage namespace before exposing editable controls. Otherwise
+  // the first snapshot remounts Gallery and discards input typed during startup.
+  if (!snapshot.revision && !offline) return <main role="status" className="boot">正在打开画廊…</main>
   // A mode change must also drop stale viewers, prompt baskets, previews and search results.
   return <Gallery key={snapshot.path+String(snapshot.work_mode)} {...{ snapshot, page, setPage, refresh, toggleMode, offline }} />
 }
@@ -148,7 +152,9 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
   const [confirmExit, setConfirmExit] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [style, setStyle] = useState('')
-  const [generationDraft,setGenerationDraft]=usePref<Partial<Fields>>(`studio:${snapshot.path}:${snapshot.work_mode}`,{})
+  const [generationDraft, setGenerationDraft] = usePref<StudioDraft>(
+    `studio:${snapshot.path}:${snapshot.work_mode}`, {}
+  )
   const [styleEditor, setStyleEditor] = useState<{ style?: Style } | null>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState(emptyFilter)
@@ -301,10 +307,16 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
     setStyle('')
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
-  function sendToStudio(fields:Prompts){
-    const patch=merged(generationDraft,fields)
-    if(!patch){notify('组合超过单段提示词 30,000 字符的上限');return false}
-    setGenerationDraft({...generationDraft,...patch});go(4);notify('已分别追加到生图工坊');return true
+  function sendToStudio(fields: Prompts) {
+    const patch = merged(generationDraft, fields)
+    if (!patch) {
+      notify('组合超过单段提示词 30,000 字符的上限')
+      return false
+    }
+    setGenerationDraft({ ...generationDraft, ...patch })
+    go(4)
+    notify('已分别追加到生图工坊')
+    return true
   }
   function drawFrom(fields: Partial<Fields>) {
     setAlbum(null)
@@ -989,11 +1001,13 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
             )}
             {styleEditor && <StylePresetForm style={styleEditor.style} close={() => setStyleEditor(null)} saved={async () => { await refresh().catch(() => {}) }} />}
             {settings && (
-              <Preferences
-                {...settingsProps}
-                showTrash={settings === 'trash'}
-                close={() => setSettings(null)}
-              />
+              <Suspense fallback={null}>
+                <Preferences
+                  {...settingsProps}
+                  showTrash={settings === 'trash'}
+                  close={() => setSettings(null)}
+                />
+              </Suspense>
             )}
             {confirmExit && (
               <Confirm
@@ -1012,7 +1026,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
               />
             )}
           </div>
-          {snapshot.revision !== '' && <FloatingComposer />}
+          {snapshot.revision !== '' && <FloatingComposer dictionary={page === 3} />}
         </MotionConfig>
       </DictionaryProvider></AssemblyProvider>
     </AppContext.Provider>

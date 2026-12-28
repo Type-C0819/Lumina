@@ -7,10 +7,20 @@ const shot = async (page: Page, name: string) => {
     await page.screenshot({ path: `.work/studio-violet/real-${name}.jpg`, quality: 92 })
   }
 }
-test('组装器：圆盘、完整面板与工坊共用三栏，切页刷新和另存方案保留原文', async ({ page, context }) => {
+test('组装器：圆盘、完整面板与工坊共用三栏，切页刷新和另存方案保留原文', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.addInitScript(() => {
+    let copied = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        readText: async () => copied,
+        writeText: async (text: string) => {
+          copied = text
+        },
+      },
+    })
+  })
   const btn = (s: string) => button(page, s),
     orb = btn('提示词组装器'),
     dial = page.locator('.mix-dial'),

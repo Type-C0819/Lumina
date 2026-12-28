@@ -10,8 +10,10 @@ test('工坊记录、编辑入库、下载与复制原尺寸图片', async ({ pa
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   let sends = 0
-  const relay = createServer((req, res) => {
-    req.resume()
+  const relay = createServer(async (req, res) => {
+    // Consume the POST before closing the local response socket. On Windows,
+    // leaving unread bytes can reset an otherwise valid multi-image transfer.
+    for await (const chunk of req) void chunk
     if (req.method !== 'POST' || req.url !== '/v1/images/generations') {
       res.writeHead(404).end()
       return
@@ -76,12 +78,26 @@ test('工坊记录、编辑入库、下载与复制原尺寸图片', async ({ pa
     }
     await page.goto('/')
     await button('生图工坊').click()
-    await page.getByLabel('主体正向词', {exact:true}).fill('quiet hillside, late afternoon')
+    await page.getByLabel('主体正向词', { exact: true }).fill('first unfinished batch')
     await page.getByLabel('反向词', { exact: true }).fill('blur')
-    await page.locator('.studio-output').getByRole('button',{name:'3'}).click()
+    await page.locator('.studio-output').getByRole('button', { name: '3' }).click()
     await page.getByRole('button', { name: '开始生成候选图' }).click()
     await expect(page.locator('.studio-preview-heading')).toContainText('已记入生图历史')
     await expect(page.locator('.studio-preview-image-trigger img')).toHaveCount(3)
+    const strip = page.locator('.filmstrip')
+    await expect(strip.locator('button')).toHaveCount(3)
+    await page.getByLabel('主体正向词', { exact: true }).fill('quiet hillside, late afternoon')
+    await button('开始生成候选图').click()
+    await expect(strip.locator('button')).toHaveCount(6)
+    await page.setViewportSize({ width: 900, height: 780 })
+    await strip.hover()
+    await page.mouse.wheel(0, 280)
+    await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+    await strip.locator('button').last().click()
+    await expect(history.locator('.history-info')).toContainText('first unfinished batch')
+    await history.getByRole('button', { name: '关闭', exact: true }).click()
+    await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+    await page.setViewportSize({ width: 1380, height: 880 })
     const original = page.locator('.studio-preview-image-trigger img').first()
     await expect(original).toBeVisible()
     const [w, h] = await original.evaluate(async (img: HTMLImageElement) => {
@@ -107,7 +123,7 @@ test('工坊记录、编辑入库、下载与复制原尺寸图片', async ({ pa
     expect(readFileSync(await download.path()).equals(images[1])).toBeTruthy()
     await button('多图对比').click()
     await button('取消保留候选图 3').click()
-    await page.getByLabel('主体正向词', {exact:true}).fill('new text after generating')
+    await page.getByLabel('主体正向词', { exact: true }).fill('new text after generating')
     await button('保存选中 · 2').click()
     await expect(editor).toBeVisible()
     await expect(editor.getByLabel('作品标题')).toHaveValue('')
@@ -134,7 +150,7 @@ test('工坊记录、编辑入库、下载与复制原尺寸图片', async ({ pa
     await page.reload()
     await button('生图工坊').click()
     await button('生图历史').click()
-    await expect(history.locator('.history-grid button')).toHaveCount(3)
+    await expect(history.locator('.history-grid button')).toHaveCount(6)
     await expect(history.locator('.history-saved')).toBeVisible()
     await history.locator('.history-grid button').nth(2).click()
     await expect(history.getByRole('button', { name: '保存到画廊' })).toBeVisible()
@@ -150,11 +166,13 @@ test('工坊记录、编辑入库、下载与复制原尺寸图片', async ({ pa
     await expect(history.locator('.history-saved')).toBeVisible()
     await button('删除这条历史').click()
     await button('删除历史').click()
-    await expect(history.locator('.history-grid button')).toHaveCount(2)
+    await expect(history.locator('.history-grid button')).toHaveCount(5)
     await history.getByRole('button', { name: /已入画廊/ }).click()
     await expect(history.locator('.history-grid button')).toHaveCount(3)
     await button('带回提示词').click()
-    await expect(page.getByLabel('主体正向词', {exact:true})).toHaveValue('quiet hillside, late afternoon')
+    await expect(page.getByLabel('主体正向词', { exact: true })).toHaveValue(
+      'quiet hillside, late afternoon'
+    )
     await button('作品画廊').click()
     const tile = page.locator('.tile').filter({ hasText: '历史测试 A' }).first()
     await tile.hover()
@@ -165,7 +183,7 @@ test('工坊记录、编辑入库、下载与复制原尺寸图片', async ({ pa
     await page.locator('.viewer .image-copy').click()
     await expect(page.locator('html')).toHaveAttribute('data-copied', `image/png:${w}x${h}`)
     expect(errors).toEqual([])
-    expect(sends).toBe(1)
+    expect(sends).toBe(2)
   } finally {
     relay.close()
   }

@@ -207,7 +207,7 @@
 }
 .history-info > div {
   display: grid;
-  grid-template-columns: 38px 1fr 32px;
+  grid-template-columns: 56px minmax(0, 1fr) 28px;
   gap: 8px;
   align-items: start;
   font-size: 12px;
@@ -215,6 +215,9 @@
   padding-top: 8px;
 }
 .history-info b {
+  display: flex;
+  gap: 4px;
+  white-space: nowrap;
   color: var(--lav);
 }
 .history-info p {

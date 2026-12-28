@@ -1,4 +1,4 @@
-import {merged, Collect, type Prompts} from './assembly'
+import { merged, Collect, type Prompts } from './assembly'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import './studio.css'
 import {
@@ -14,21 +14,14 @@ import {
   Maximize,
   BookOpen,
   Check,
-  CheckCircle2,
   ChevronDown,
   CircleAlert,
-  Eye,
-  EyeOff,
-  History,
   ImagePlus,
-  KeyRound,
   LoaderCircle,
   Minus,
   Plus,
-  RefreshCw,
   Search,
   Settings2,
-  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -51,10 +44,10 @@ import {
 } from './core'
 import type { Draft as EditorDraft } from './Editor'
 import { HistoryStrip, GenerationHistory } from './GenerationHistory'
-import { Lexicon, appendPrompts, type PromptField } from './Lexicon'
+import { Lexicon, type PromptField } from './Lexicon'
 
 import { Services, modelName, emptyConfig, type GeneratorConfig } from './Services'
-type Draft = Partial<Fields> & {
+export type StudioDraft = Partial<Fields> & {
   size?: string
   steps?: string
   scale?: string
@@ -69,18 +62,6 @@ type PromptAsset = {
   positive_prompt: string
   negative_prompt: string
 }
-const label = (kind: string) =>
-  ({
-    character: '原创角色',
-    pose: '姿势',
-    action: '动作',
-    scene: '场景',
-    outfit: '服装',
-    expression: '表情',
-    prop: '道具',
-    custom: '其他',
-  })[kind] || kind
-
 export function suggestStyleName(prompt: string) {
   const clean = prompt.trim()
   if (!clean) return ''
@@ -227,8 +208,8 @@ export function Generator({
   edit,
 }: {
   snapshot: Snapshot
-  draft: Draft
-  setDraft: (v: Draft | ((old: Draft) => Draft)) => void
+  draft: StudioDraft
+  setDraft: (v: StudioDraft | ((old: StudioDraft) => StudioDraft)) => void
   edit: (draft: EditorDraft) => void
 }) {
   const { notify } = useGallery()
@@ -249,6 +230,7 @@ export function Generator({
     }
   }
   const [config, setConfig] = useState<GeneratorConfig>(emptyConfig)
+  const [loadingConfig, setLoadingConfig] = useState(true)
   const { model, protocol } = config
   function updateService(next: GeneratorConfig) {
     setConfig(next)
@@ -257,8 +239,8 @@ export function Generator({
       setSize((x) => (x === 'auto' ? '1024x1024' : x))
     }
   }
-  function bind<K extends keyof Draft>(field: K, fallback: NonNullable<Draft[K]>) {
-    type T = NonNullable<Draft[K]>
+  function bind<K extends keyof StudioDraft>(field: K, fallback: NonNullable<StudioDraft[K]>) {
+    type T = NonNullable<StudioDraft[K]>
     const change = (v: T | ((prev: T) => T)) =>
       setDraft((d) => ({ ...d, [field]: typeof v === 'function' ? v((d[field] ?? fallback) as T) : v }))
     return [(draft[field] ?? fallback) as T, change] as const
@@ -316,7 +298,13 @@ export function Generator({
   useEffect(() => magnify(1), [focusedPreviewIndex, lightboxOpen])
   useKey((e) => {
     if (e.target instanceof Element && e.target.closest('.mix-editor,.mix-dial,.mix-anchor')) return
-    if (e.ctrlKey && !e.isComposing && e.key === 'Enter' && !document.querySelector('dialog[open]') && !e.repeat) {
+    if (
+      e.ctrlKey &&
+      !e.isComposing &&
+      e.key === 'Enter' &&
+      !document.querySelector('dialog[open]') &&
+      !e.repeat
+    ) {
       e.preventDefault()
       document.querySelector<HTMLButtonElement>('.studio-generate')?.click()
     }
@@ -378,6 +366,7 @@ export function Generator({
         updateService(value)
       })
       .catch((error) => notify(error instanceof Error ? error.message : '读取生图配置失败'))
+      .finally(() => setLoadingConfig(false))
     api<PromptAsset[]>('personal-prompts')
       .then(setAssets)
       .catch(() => {})
@@ -445,12 +434,12 @@ export function Generator({
   )
 
   async function generate() {
-    if (busy || switching) return
+    if (busy || switching || loadingConfig) return
     if (previews.some((p) => !p.history_id && !p.archived)) {
       notify('部分候选图没有历史副本，请先保存或手动结束预览')
       return
     }
-    if (!config.api_key_configured || !model.trim()) {
+    if (!ready) {
       setSettingsOpen(true)
       return
     }
@@ -575,15 +564,20 @@ export function Generator({
     setNegative(style.negative_prompt || '')
   }
   function chooseCharacter(value: string) {
-    setCharacter(value)
     const asset = assets.find((item) => item.kind === 'character' && item.name === value)
-    if (asset?.positive_prompt) setPositive((current) => appendPrompts(current, [asset.positive_prompt]))
-    if (asset?.negative_prompt) setNegative((current) => appendPrompts(current, [asset.negative_prompt]))
+    const patch = merged(draft, asset ?? {})
+    if (!patch) return notify('组合超过 30,000 字符')
+    setDraft({ ...draft, ...patch, character_name: value })
   }
-  function addPrompt(incoming:Prompts){
-    const patch=merged(draft,incoming)
-    if(!patch){notify('组合超过 30,000 字符');return}
-    setDraft({...draft,...patch});setPicker(null);notify('已追加到提示词')
+  function addPrompt(incoming: Prompts) {
+    const patch = merged(draft, incoming)
+    if (!patch) {
+      notify('组合超过 30,000 字符')
+      return
+    }
+    setDraft({ ...draft, ...patch })
+    setPicker(null)
+    notify('已追加到提示词')
   }
   const profile = config.profiles?.find((p) => p.id === config.active)
   const summary = (() => {
@@ -614,7 +608,7 @@ export function Generator({
       filename={`Lumina-${previewId.slice(0, 8)}-${focusedPreview.index + 1}.${focusedPreview.ext || 'png'}`}
     />
   )
-  const ready = config.api_key_configured && !!model.trim()
+  const ready = config.api_key_configured && !!model.trim() && !!config.base_url.trim()
 
   useEffect(() => {
     if (previews.length && window.matchMedia('(max-width: 800px)').matches) {
@@ -640,7 +634,8 @@ export function Generator({
       <aside className="studio-composer">
         <div className="draft-scroll">
           <div className="lab-head">
-            <h1>生图工坊</h1><Collect fields={draft} label="收进组装器" title="收进组装器"/>
+            <h1>生图工坊</h1>
+            <Collect fields={draft} label="收进组装器" title="收进组装器" />
             <button
               onClick={() => {
                 if (confirm('重置本次提示词与生成参数？不影响预览和历史。'))
@@ -684,7 +679,14 @@ export function Generator({
               label="风格正向词"
               caption={styleName || '画面质感、艺术家与渲染方式'}
               value={stylePrompt}
-              onChange={setStylePrompt}
+              onChange={(value) => {
+                setStylePrompt(value)
+                if (!value.trim()) setStyleName('')
+              }}
+              restore={() => {
+                setStylePrompt(stylePrompt)
+                setStyleName(styleName)
+              }}
               onBlur={() => {
                 if (!styleName.trim() && stylePrompt.trim()) setStyleName(suggestStyleName(stylePrompt))
               }}
@@ -721,13 +723,17 @@ export function Generator({
               </button>
             </div>
             <div className="svc-row">
-              <button className="studio-service-chip" onClick={() => setSettingsOpen(true)}>
+              <button
+                className="studio-service-chip"
+                disabled={loadingConfig || switching}
+                onClick={() => setSettingsOpen(true)}
+              >
                 <Box />
                 <strong>{modelName(model) || '选择模型'}</strong>
                 <small>
                   {ready
                     ? protocol === 'novelai'
-                      ? 'NovelAI 中转已连接'
+                      ? 'NovelAI 中转已配置'
                       : '图片服务已配置'
                     : '连接图片服务'}
                 </small>
@@ -820,7 +826,13 @@ export function Generator({
             className="studio-generate"
             aria-label="开始生成候选图"
             title="仅在确认后存入画廊，上游可能扣费"
-            disabled={busy || switching || !!hiddenPreview || (!positive.trim() && !stylePrompt.trim())}
+            disabled={
+              busy ||
+              switching ||
+              loadingConfig ||
+              !!hiddenPreview ||
+              (!positive.trim() && !stylePrompt.trim())
+            }
             onClick={generate}
           >
             <WandSparkles />
@@ -974,7 +986,7 @@ export function Generator({
           </div>
         )}
 
-        <HistoryStrip revision={previewId + String(historyOpen)} open={setHistoryOpen} />
+        <HistoryStrip batch={previewId} refresh={historyOpen === null} open={setHistoryOpen} />
       </section>
       {historyOpen !== null && (
         <GenerationHistory
@@ -1048,11 +1060,15 @@ export function Generator({
               </button>
               <button
                 title="全屏"
-                onClick={(e) =>
-                  document.fullscreenElement
-                    ? document.exitFullscreen()
-                    : e.currentTarget.closest('section')?.requestFullscreen()
-                }
+                onClick={async (e) => {
+                  const section = e.currentTarget.closest('section')
+                  try {
+                    if (document.fullscreenElement) await document.exitFullscreen()
+                    else await section?.requestFullscreen()
+                  } catch {
+                    notify('浏览器不支持全屏，请使用上方缩放按钮')
+                  }
+                }}
               >
                 <Maximize />
               </button>
@@ -1269,6 +1285,7 @@ function PromptArea({
   open,
   placeholder,
   onBlur,
+  restore,
   accent,
 }: {
   label: string
@@ -1278,6 +1295,7 @@ function PromptArea({
   open: () => void
   placeholder?: string
   onBlur?: () => void
+  restore?: () => void
   accent: 'lavender' | 'peach' | 'rose'
 }) {
   const { notify } = useGallery()
@@ -1295,7 +1313,7 @@ function PromptArea({
             disabled={!value}
             onClick={() => {
               onChange('')
-              notify(`已清空${label}`, () => onChange(value))
+              notify(`已清空${label}`, restore ?? (() => onChange(value)))
             }}
           >
             <Trash2 />

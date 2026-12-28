@@ -141,7 +141,7 @@ export function Viewer({
   const [id, select] = useState(start),
     [focus, hide] = useState(false),
     [play, toggle] = useState(false)
-  const { change, notify, search, favorite, snapshot } = useGallery()
+  const { change, notify, search, favorite, snapshot, refresh } = useGallery()
   const i = Math.max(
     works.findIndex((x) => x.id === id),
     0
@@ -171,6 +171,30 @@ export function Viewer({
     const timer = setTimeout(() => move(1), 5500)
     return () => clearTimeout(timer)
   }, [play, i, works.length])
+  async function savePrompt(index: number, value: string) {
+    try {
+      if (index === 0) {
+        await api('styles', {
+          name: (w.style_name || w.title || '从历史作品保存').slice(0, 120),
+          prompt: value,
+          negative_prompt: w.negative_prompt || '',
+        })
+        await refresh()
+        notify('已把画风正向与反向词成套保存')
+      } else {
+        await api('personal-prompts', {
+          name: `${w.title || '历史作品'} · ${index === 1 ? '正向' : '反向'}`.slice(0, 160),
+          slot: slots[index],
+          kind: 'custom',
+          positive_prompt: index === 1 ? value : '',
+          negative_prompt: index === 2 ? value : '',
+        })
+        notify('提示词已保存到我的词库')
+      }
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '保存失败')
+    }
+  }
   const blocks = [
     ['风格提示词', w.style_prompt],
     ['正面提示词', w.positive_prompt],
@@ -323,7 +347,19 @@ export function Viewer({
                   {!j && <Sparkles />}
                   {k}
                 </h3>
-                <span className="prompt-actions"><Collect title={`${k}加入组装器（可先选中文字）`} fields={{[slots[j]]:val}} selected={slots[j]}/><CopyButton text={val} title={'复制' + k} /><button className="icon" title={j === 0 ? '把正向和反向词作为一套画风保存' : '保存到我的词库'} aria-label={j === 0 ? '保存为画风' : '保存提示词'} onClick={() => { void (async () => { try { if (j === 0) { await api('styles', { name: w.style_name || w.title || '从历史作品保存', prompt: val, negative_prompt: w.negative_prompt || '' }); notify('已把画风正向与反向词成套保存') } else { await api('personal-prompts', { name: `${w.title || '历史作品'} · ${j === 1 ? '正向' : '反向'}`.slice(0, 160), kind: 'custom', positive_prompt: j === 1 ? val : '', negative_prompt: j === 2 ? val : '' }); notify('提示词已保存到我的词库') } } catch (error) { notify(error instanceof Error ? error.message : '保存失败') } })() }}><Plus /></button></span>
+                <span className="prompt-actions">
+                  <Collect title={`${k}加入组装器（可先选中文字）`} fields={{ [slots[j]]: val }} selected={slots[j]} />
+                  <CopyButton text={val} title={'复制' + k} />
+                  <button
+                    className="icon"
+                    disabled={!val.trim()}
+                    title={j === 0 ? '把正向和反向词作为一套画风保存' : '保存到我的词库'}
+                    aria-label={j === 0 ? '保存为画风' : '保存提示词'}
+                    onClick={() => void savePrompt(j, val)}
+                  >
+                    <Plus />
+                  </button>
+                </span>
               </div>
               {!j && w.style_name && <b>{w.style_name}</b>}
               <p>{val || '暂未填写'}</p>
@@ -334,7 +370,7 @@ export function Viewer({
             <CopyButton title="复制全部提示词" label="复制全部" text={prompt} cls="subtle" />
             <button
               className="soft"
-              title="带入生图页：沿用画风与反向提示词，正向提示词留空"
+              title="带入生图页：沿用画风与反向提示词，保留工坊已有的主体词"
               onClick={() => reuse(w)}
               disabled={!prompt}
             >

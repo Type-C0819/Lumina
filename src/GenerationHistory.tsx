@@ -1,4 +1,4 @@
-import {Collect} from './assembly'
+import { Collect } from './assembly'
 import { useEffect, useState, useRef } from 'react'
 import {
   Check,
@@ -251,7 +251,7 @@ export function GenerationHistory({
               <button className="subtle" onClick={() => reuse(current.fields, true)}>
                 复用参数
               </button>
-              <Collect fields={current.fields} title="全部加入组装器"/>
+              <Collect fields={current.fields} title="全部加入组装器" />
               {current.work_id ? (
                 <span className="history-saved">
                   <Check />
@@ -278,7 +278,14 @@ export function GenerationHistory({
                 ([key, name]) =>
                   current.fields[key] && (
                     <div key={key}>
-                      <b>{name}<Collect selected={key} title={`${name}加入组装器`} fields={{[key]:current.fields[key]}}/></b>
+                      <b>
+                        {name}
+                        <Collect
+                          selected={key}
+                          title={`${name}加入组装器`}
+                          fields={{ [key]: current.fields[key] }}
+                        />
+                      </b>
                       <p>{current.fields[key]}</p>
                       <CopyButton title={`复制${name}提示词`} text={current.fields[key]} />
                     </div>
@@ -314,13 +321,22 @@ export function GenerationHistory({
   )
 }
 
-export function HistoryStrip({ revision, open }: { revision: string; open: (id: string) => void }) {
+export function HistoryStrip({
+  batch,
+  refresh,
+  open,
+}: {
+  batch: string
+  refresh: boolean
+  open: (id: string) => void
+}) {
   const { snapshot } = useGallery()
   const [items, load] = useState<Candidate[]>([]),
     [failed, fail] = useState(false),
     [filter, choose] = useState('all')
   const rail = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    if (!refresh) return
     let live = true
     api<Result>('generator/history')
       .then((data) => {
@@ -335,10 +351,21 @@ export function HistoryStrip({ revision, open }: { revision: string; open: (id: 
     return () => {
       live = false
     }
-  }, [revision, snapshot.revision])
+  }, [batch, refresh, snapshot.revision])
   useEffect(() => {
     rail.current?.scrollTo(0, 0)
-  }, [revision, filter])
+  }, [batch, filter])
+  useEffect(() => {
+    const el = rail.current!
+    function scroll(e: WheelEvent) {
+      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth)
+        return
+      e.preventDefault()
+      el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1)
+    }
+    el.addEventListener('wheel', scroll, { passive: false })
+    return () => el.removeEventListener('wheel', scroll)
+  }, [])
   const visible = items.filter((x) => filter === 'all' || !!x.work_id === (filter === 'saved'))
   const move = (n: number) =>
     rail.current?.scrollBy({ left: n * (rail.current.clientWidth * 0.8), behavior: 'smooth' })
@@ -362,16 +389,14 @@ export function HistoryStrip({ revision, open }: { revision: string; open: (id: 
           <ChevronRight />
         </button>
       </div>
-      <div
-        className="filmstrip"
-        ref={rail}
-        onWheel={(e) => {
-          const el = e.currentTarget
-          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY
-        }}
-      >
+      <div className="filmstrip" ref={rail} aria-label="生图历史缩略图">
         {visible.map((item) => (
-          <button key={item.id} title={stamp(item.created_at)} onClick={() => open(item.id)}>
+          <button
+            key={item.id}
+            title={stamp(item.created_at)}
+            aria-label={`打开生成记录 · ${stamp(item.created_at)}`}
+            onClick={() => open(item.id)}
+          >
             <img loading="lazy" src={`/local/image/generator-history/${item.id}/thumb`} alt="" />
             {item.work_id && <Check />}
             {new Date(item.created_at).toLocaleString('zh-CN', {

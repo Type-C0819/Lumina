@@ -251,6 +251,12 @@ small {
   max-width: 1820px;
   margin-inline: auto;
 }
+.boot {
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  color: var(--muted);
+}
 .site-header {
   position: sticky;
   top: 0;

@@ -208,6 +208,8 @@ class Store:
         negative = str(data.get("negative_prompt", "")).strip()
         aliases = str(data.get("aliases", "")).strip()
         notes = str(data.get("notes", "")).strip()
+        if data.get("slot", "positive_prompt") not in ("positive_prompt", "style_prompt", "negative_prompt"):
+            raise HTTPException(422, "默认组装位置无效")
         allowed = {"character", "pose", "action", "scene", "outfit", "expression", "prop", "custom"}
         if not name or len(name) > 160 or kind not in allowed or len(positive) > 30000 or len(negative) > 30000 or len(aliases) > 1000 or len(notes) > 4000:
             raise HTTPException(422, "请检查词条名称、分类和提示词长度")
@@ -535,7 +537,11 @@ class Store:
                         continue
                     if any(len(str(item.get(key, ""))) > limit for key, limit in (("name", 160), ("positive_prompt", 30000), ("negative_prompt", 30000), ("aliases", 1000), ("notes", 4000))):
                         continue
-                    db.execute("INSERT OR IGNORE INTO personal_prompts VALUES (?, ?)", (str(item["id"])[:64], encode({key: item.get(key, "") for key in ("id", "name", "kind", "positive_prompt", "negative_prompt", "aliases", "notes", "updated_at")})))
+                    fields = ("id", "name", "kind", "positive_prompt", "negative_prompt", "aliases", "notes", "updated_at")
+                    prompt = {key: item.get(key, "") for key in fields}
+                    slot = item.get("slot")
+                    prompt["slot"] = slot if slot in ("style_prompt", "negative_prompt") else "positive_prompt"
+                    db.execute("INSERT OR IGNORE INTO personal_prompts VALUES (?, ?)", (str(item["id"])[:64], encode(prompt)))
                 for item in styles:
                     if not isinstance(item, dict) or not item.get("id") or not item.get("name") or not item.get("prompt"):
                         continue

@@ -116,6 +116,13 @@ class PersonalAssetsTest(unittest.TestCase):
         self.assertNotIn("secret-token", stored)
         self.assertEqual(generator.config_of(self.store)["api_key"], "secret-token")
 
+    def test_model_list_drops_invalid_ids_and_secret_echoes(self):
+        response = {"data": [{"id": "test-secret"}, {"id": "a" * 257}, {"id": None}, {"id": "gold"}]}
+        draft = {"base_url": "https://images.example/v1", "api_key": "test-secret"}
+        with patch("gallery.generator.request", return_value=("application/json", json.dumps(response).encode())):
+            result = self.client.post("/local/generator/models", headers=UI, json=draft)
+        self.assertEqual(result.json(), {"models": ["gold"]})
+
     def test_profile_isolation_legacy_migration_and_unsaved_test(self):
         home = {"base_url": "https://a.example/v1", "api_key": generator._protect_key("first-token"), "model": "a"}
         self.store.set("generator_config", json.dumps(home))
@@ -384,7 +391,7 @@ class PersonalAssetsTest(unittest.TestCase):
         self.assertEqual(len(self.store.snapshot()["works"]), 1)
 
     def test_library_only_backup_is_supported(self):
-        self.store.save_personal_prompt({"name": "Pose", "kind": "pose", "positive_prompt": "looking back"})
+        self.store.save_personal_prompt({"name": "Pose", "kind": "pose", "slot": "negative_prompt", "positive_prompt": "looking back"})
         archive = self.store.backup()
         restored_dir = tempfile.TemporaryDirectory()
         self.addCleanup(restored_dir.cleanup)
@@ -393,6 +400,7 @@ class PersonalAssetsTest(unittest.TestCase):
             result = restored.restore(stream)
         self.assertEqual(result["added"], 0)
         self.assertEqual(restored.personal_prompts()[0]["name"], "Pose")
+        self.assertEqual(restored.personal_prompts()[0]["slot"], "negative_prompt")
 
     def test_full_backup_preserves_personal_library_and_paired_styles(self):
         image = png()

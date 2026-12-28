@@ -1,4 +1,11 @@
-import { useEffect, useState, useRef, type PointerEvent as Pointer, type CSSProperties } from 'react'
+import {
+  useLayoutEffect,
+  useEffect,
+  useState,
+  useRef,
+  type PointerEvent as Pointer,
+  type CSSProperties,
+} from 'react'
 import {
   AlignLeft,
   ArrowRight,
@@ -238,7 +245,7 @@ function arc(deg: number) {
   return `M ${pt(196, start)} Q ${pt(211, start)} ${pt(211, start + 4.5)} A 211 211 0 0 1 ${pt(211, end - 4.5)} Q ${pt(211, end)} ${pt(196, end)} L ${pt(158, end)} Q ${pt(144, end)} ${pt(144, end - 5.6)} A 144 144 0 0 0 ${pt(144, start + 5.6)} Q ${pt(144, start)} ${pt(158, start)} Z`
 }
 const curves = [-138, -90, -42].map(arc)
-export function FloatingComposer() {
+export function FloatingComposer({ dictionary }: { dictionary: boolean }) {
   const {
     prefs: saved,
     savePrefs,
@@ -273,10 +280,21 @@ export function FloatingComposer() {
     quick = mode === 'quick',
     closed = mode === 'closed'
   const first = prefs.mode === 'last' ? prefs.last : prefs.mode
-  const size = prefs.size,
+  // Keep the launcher's default position clear of the mobile result list and
+  // its bottom sheet. A manually dragged position always wins.
+  const byTabs = dictionary && w <= 805 && !prefs.placed
+  const [tabY, setTabY] = useState(0)
+  useLayoutEffect(() => {
+    if (!byTabs) return
+    const tabs = document.querySelector('.lex-page .dict-library-tabs')
+    if (!tabs) return
+    const bounds = tabs.getBoundingClientRect()
+    setTabY(bounds.top + bounds.height / 2)
+  }, [byTabs, w, h])
+  const size = byTabs ? Math.min(prefs.size, 36) : prefs.size,
     left = prefs.side === 'left'
   const ballX = left ? prefs.x + 10 : w - prefs.x - size - 10,
-    ballY = prefs.y * h - size / 2
+    ballY = (byTabs ? tabY : prefs.y * h) - size / 2
   const x = clamp(ballX, 6, w - size - 6),
     y = clamp(ballY, 8, h - size - 8)
   const scale = Math.min(1, (w - 16) / 440, (h - 16) / 440),
@@ -325,6 +343,7 @@ export function FloatingComposer() {
         const fromLeft = x + dx + size / 2 < w / 2
         move({
           ...prefs,
+          placed: true,
           side: fromLeft ? 'left' : 'right',
           x: stop && prefs.snap ? 0 : Math.max(0, fromLeft ? x + dx - 10 : w - x - size - dx - 10),
           y: clamp((y + dy + size / 2) / h, 0, 1),

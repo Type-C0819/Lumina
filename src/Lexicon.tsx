@@ -1,5 +1,6 @@
 import {
   useAssembly,
+  appendPrompts,
   collect,
   emptyMix,
   materialize,
@@ -208,7 +209,7 @@ function PersonalLibrary({
           >
             <div className="spread">
               <h3>{'id' in draft ? '编辑词条' : '新增我的词条'}</h3>
-              <button type="button" className="icon" onClick={() => setDraft(null)}>
+              <button type="button" aria-label="关闭词条编辑" className="icon" onClick={() => setDraft(null)}>
                 <X />
               </button>
             </div>
@@ -414,8 +415,6 @@ export function DictionaryProvider({ children }: { children: ReactNode }) {
   return <DictionaryContext.Provider value={useDictionary()}>{children}</DictionaryContext.Provider>
 }
 
-export { appendPrompts } from './assembly'
-import { appendPrompts } from './assembly'
 function StyleLibrary({ add }: { add: (fields: Prompts, title: string) => void }) {
   const { snapshot } = useGallery()
   const [q, filter] = useState('')

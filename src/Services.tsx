@@ -65,7 +65,7 @@ export function Services({
     [error, fail] = useState(''),
     [tested, mark] = useState(false),
     [query, search] = useState(''),
-    [manual, custom] = useState(!draft.models.length)
+    [manual, custom] = useState(!draft.models.includes(draft.model))
   const novel = draft.protocol === 'novelai'
   function load(p: Profile) {
     set(p)
@@ -75,9 +75,13 @@ export function Services({
     mark(false)
     fail('')
     search('')
-    custom(!p.models.length)
+    custom(!p.models.includes(p.model))
   }
   function reset(change: Partial<Profile>) {
+    if (change.base_url !== undefined && change.base_url !== draft.base_url) {
+      key('')
+      reveal(false)
+    }
     set({ ...draft, models: [], ...change })
     mark(false)
     fail('')
@@ -122,14 +126,14 @@ export function Services({
     (modelName(m) + ' ' + m).toLowerCase().includes(query.trim().toLowerCase())
   )
   return (
-    <Modal cls="studio-config-backdrop" close={close} label="配置图片服务">
+    <Modal cls="studio-config-backdrop" close={() => !busy && close()} label="配置图片服务">
       <div className="service-sheet">
         <header>
           <span>
             <Cable />
           </span>
           <h2>生图服务配置</h2>
-          <button aria-label="关闭" className="icon" onClick={close}>
+          <button aria-label="关闭" disabled={busy} className="icon" onClick={close}>
             <X />
           </button>
         </header>
@@ -268,10 +272,12 @@ export function Services({
             <section>
               <div className="svc-label">
                 <h3>选择模型</h3>
-                <button onClick={() => custom(!manual)}>
-                  <SquarePen />
-                  {manual && draft.models.length ? '返回列表' : '手动输入 ID'}
-                </button>
+                {draft.models.length > 0 && (
+                  <button onClick={() => custom(!manual)}>
+                    <SquarePen />
+                    {manual ? '返回列表' : '手动输入 ID'}
+                  </button>
+                )}
               </div>
               {manual ? (
                 <>
@@ -322,7 +328,7 @@ export function Services({
             <Info />
             {error || '测试只读取模型，不生成图片或保存更改。保存后将使用此服务。'}
           </span>
-          <button className="soft" onClick={close}>
+          <button className="soft" disabled={busy} onClick={close}>
             取消
           </button>
           <button className="primary" disabled={busy} onClick={() => run('save')}>
