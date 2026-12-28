@@ -689,8 +689,8 @@
   display: grid;
   gap: 10px;
 }
-.mix-dialog :is(input, textarea, select),
-.orb-settings select {
+.mix-dialog :is(input, textarea, .choice-trigger),
+.orb-settings .choice-trigger {
   width: 100%;
   font: inherit;
   line-height: 1.6;
@@ -732,7 +732,7 @@
   flex-wrap: wrap;
   font-size: 13px;
 }
-.orb-settings select {
+.orb-settings .choice-trigger {
   width: auto;
   padding: 6px 10px;
 }

@@ -1,3 +1,4 @@
+import { Select } from './Select'
 import { orbDefaults, useAssembly } from './assembly'
 import { useRef, useState } from 'react'
 import {
@@ -222,16 +223,16 @@ export function Preferences({
                 <div className="orb-settings">
                   <label>
                     单击展开
-                    <select
+                    <Select<typeof prefs.mode>
+                      label="单击展开"
                       value={prefs.mode}
-                      onChange={(e) =>
-                        savePrefs({ ...prefs, mode: e.target.value as typeof prefs.mode })
-                      }
-                    >
-                      <option value="last">记住上次模式</option>
-                      <option value="quick">快速圆盘</option>
-                      <option value="full">完整面板</option>
-                    </select>
+                      onChange={(mode) => savePrefs({ ...prefs, mode })}
+                      options={[
+                        { value: 'last', label: '记住上次模式' },
+                        { value: 'quick', label: '快速圆盘' },
+                        { value: 'full', label: '完整面板' },
+                      ]}
+                    />
                   </label>
                   <Toggle
                     title="悬停选择"

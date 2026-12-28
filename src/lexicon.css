@@ -1414,8 +1414,8 @@
   flex-wrap: wrap;
   align-items: center;
 }
-.personal-insert select,
-.personal-form select {
+.personal-insert .choice-trigger,
+.personal-form .choice-trigger {
   color: #e1ddee;
   background: #15151e;
   border: 1px solid #ffffff20;
@@ -1423,9 +1423,6 @@
   padding: 9px 12px;
   font: inherit;
   min-width: 0;
-}
-.personal-insert select {
-  font-size: 12px;
 }
 .personal-insert button {
   font-size: 12px;
@@ -1465,7 +1462,7 @@
 }
 .entry-dialog input,
 .entry-dialog textarea,
-.entry-dialog select {
+.entry-dialog .choice-trigger {
   font:
     500 14px/1.6 Manrope,
     'Microsoft YaHei UI',

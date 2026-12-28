@@ -1,3 +1,4 @@
+import { Select } from './Select'
 import {
   useAssembly,
   appendPrompts,
@@ -226,16 +227,12 @@ function PersonalLibrary({
               </label>
               <label>
                 分类
-                <select
+                <Select
+                  label="分类"
                   value={draft.kind}
-                  onChange={(e) => setDraft({ ...draft, kind: e.target.value as PersonalKind })}
-                >
-                  {personalKinds.map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(kind) => setDraft({ ...draft, kind })}
+                  options={personalKinds.map(([value, label]) => ({ value, label }))}
+                />
               </label>
             </div>
             <div className="entry-slot">
@@ -329,11 +326,11 @@ function PersonalLibrary({
                   <CirclePlus />
                   加入组合
                 </button>
-                <select
-                  aria-label="指定加入槽位"
-                  value=""
-                  onChange={(e) => {
-                    const slot = e.target.value as PromptField
+                <Select
+                  label="指定加入槽位"
+                  placeholder="指定槽位"
+                  options={slots.map((value) => ({ value, label: targets[value] }))}
+                  onChange={(slot) => {
                     add(
                       {
                         [slot]:
@@ -344,16 +341,7 @@ function PersonalLibrary({
                       item.name
                     )
                   }}
-                >
-                  <option disabled value="">
-                    指定槽位
-                  </option>
-                  {slots.map((s) => (
-                    <option key={s} value={s}>
-                      {targets[s]}
-                    </option>
-                  ))}
-                </select>
+                />
                 {target && (
                   <button
                     className="link"

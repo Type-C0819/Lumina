@@ -1,8 +1,11 @@
+import { Select } from './Select'
 import { Collect, useAssembly } from './assembly'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useId, useState, useRef } from 'react'
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
+  ChevronUp,
   ChevronRight,
   History,
   ImagePlus,
@@ -335,6 +338,8 @@ export function HistoryStrip({
   const [items, load] = useState<Candidate[]>([]),
     [failed, fail] = useState(false),
     [filter, choose] = useState('all')
+  const [expanded, expand] = useState(false)
+  const stripId = useId()
   const rail = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!refresh) return
@@ -371,53 +376,80 @@ export function HistoryStrip({
   const move = (n: number) =>
     rail.current?.scrollBy({ left: n * (rail.current.clientWidth * 0.8), behavior: 'smooth' })
   return (
-    <section className="reel">
-      <div>
-        <button aria-label="生图历史" onClick={() => open('')}>
+    <section className="reel" data-expanded={expanded}>
+      <div className="reel-toolbar">
+        <button
+          className="reel-title"
+          aria-label="生图历史"
+          title="打开生图历史详情"
+          onClick={() => open('')}
+        >
           <History />
-          生图历史 <small>{visible.length} 张</small>
+          生图历史 <small>{expanded ? visible.length : items.length} 张</small>
         </button>
-        <select aria-label="筛选生图历史" value={filter} onChange={(e) => choose(e.target.value)}>
-          <option value="all">全部记录</option>
-          <option value="saved">已入画廊</option>
-          <option value="pending">未入画廊</option>
-        </select>
-        <span>滚轮横向浏览</span>
-        <button title="向左浏览历史" onClick={() => move(-1)}>
-          <ChevronLeft />
-        </button>
-        <button title="向右浏览历史" onClick={() => move(1)}>
-          <ChevronRight />
+        {expanded && (
+          <>
+            <Select
+              label="筛选生图历史"
+              value={filter}
+              onChange={choose}
+              options={[
+                { value: 'all', label: '全部记录' },
+                { value: 'saved', label: '已入画廊' },
+                { value: 'pending', label: '未入画廊' },
+              ]}
+            />
+            <span className="reel-help">滚轮横向浏览</span>
+            <button title="向左浏览历史" onClick={() => move(-1)}>
+              <ChevronLeft />
+            </button>
+            <button title="向右浏览历史" onClick={() => move(1)}>
+              <ChevronRight />
+            </button>
+          </>
+        )}
+        <button
+          className="reel-toggle"
+          aria-label={expanded ? '收起历史' : '展开历史'}
+          title={expanded ? '收起历史' : '展开历史'}
+          aria-controls={stripId}
+          aria-expanded={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          <span>{expanded ? '收起历史' : '展开历史'}</span>
+          {expanded ? <ChevronDown /> : <ChevronUp />}
         </button>
       </div>
-      <div className="filmstrip" ref={rail} aria-label="生图历史缩略图">
-        {visible.map((item) => (
-          <button
-            key={item.id}
-            title={stamp(item.created_at)}
-            aria-label={`打开生成记录 · ${stamp(item.created_at)}`}
-            onClick={() => open(item.id)}
-          >
-            <img loading="lazy" src={`/local/image/generator-history/${item.id}/thumb`} alt="" />
-            {item.work_id && <Check />}
-            {new Date(item.created_at).toLocaleString('zh-CN', {
-              month: 'numeric',
-              day: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: false,
-            })}
-          </button>
-        ))}
-        {!visible.length && (
-          <p>
-            {failed
-              ? '历史暂时无法读取，点击标题重试'
-              : filter === 'all'
-                ? '最近 100 张候选图将自动保留在这里'
-                : '没有符合条件的记录'}
-          </p>
-        )}
+      <div id={stripId} className="reel-drawer" inert={!expanded}>
+        <div className="filmstrip" ref={rail} aria-label="生图历史缩略图">
+          {visible.map((item) => (
+            <button
+              key={item.id}
+              title={stamp(item.created_at)}
+              aria-label={`打开生成记录 · ${stamp(item.created_at)}`}
+              onClick={() => open(item.id)}
+            >
+              <img loading="lazy" src={`/local/image/generator-history/${item.id}/thumb`} alt="" />
+              {item.work_id && <Check />}
+              {new Date(item.created_at).toLocaleString('zh-CN', {
+                month: 'numeric',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false,
+              })}
+            </button>
+          ))}
+          {!visible.length && (
+            <p>
+              {failed
+                ? '历史暂时无法读取，点击标题重试'
+                : filter === 'all'
+                  ? '最近 100 张候选图将自动保留在这里'
+                  : '没有符合条件的记录'}
+            </p>
+          )}
+        </div>
       </div>
     </section>
   )

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const shot = async (page: Page, name: string) => {
   if (process.env.LUMINA_CHECK_LAYOUT) {
@@ -123,6 +124,13 @@ test('悬浮位置记忆、拖动标签及权重、快捷键隔离、偏好开�
   await full.locator('.mix-tag').first().dragTo(full.locator('.negative_prompt .mix-chips'))
   await expect(full.locator('.negative_prompt')).toContainText('violet')
   await btn('violet').click()
+  const move = page.getByRole('combobox', { name: '移至槽位' })
+  await move.click()
+  await page.getByRole('option', { name: '风格正向词' }).click()
+  await expect(move).toHaveText('风格正向词')
+  await move.press('End')
+  await move.press('Enter')
+  await expect(move).toHaveText('反向词')
   await btn('权重 +0.1').click()
   await btn('确认').click()
   await expect(full.locator('.negative_prompt')).toContainText('(violet:1.1)')
@@ -137,6 +145,10 @@ test('悬浮位置记忆、拖动标签及权重、快捷键隔离、偏好开�
   await page.setViewportSize({ width: 1380, height: 880 })
   await page.keyboard.press('Escape')
   await btn('设置').click()
+  const mode = page.getByRole('combobox', { name: '单击展开' })
+  await mode.click()
+  await page.getByRole('option', { name: '完整面板' }).click()
+  await expect(mode).toHaveText('完整面板')
   await page.getByRole('switch', { name: /显示悬浮球/ }).click()
   await btn('关闭').click()
   await expect(orb).not.toBeAttached()
@@ -158,15 +170,17 @@ test('快速圆盘可直接选公共词条并继续在完整面板中调整', as
 })
 
 test('作品详情中选词、翻图收集与嵌套编辑使用同一个悬浮组装器', async ({ page }) => {
+  const samples = JSON.parse(readFileSync('samples/index.json', 'utf8'))
   await page.route('**/local/snapshot', async (route) => {
     const snapshot = await (await route.fetch()).json()
-    const works = snapshot.works.slice(0, 2).map((work: object) => ({
+    const works = samples.slice(0, 2).map((work: object) => ({
       ...work,
+      character_name: '',
       style_prompt: 'watercolor',
       positive_prompt: 'violet, sunset, blue sky',
       negative_prompt: 'noise',
     }))
-    await route.fulfill({ json: { ...snapshot, works } })
+    await route.fulfill({ json: { ...snapshot, works, demo: 'show' } })
   })
   await page.goto('/')
   await page.locator('.tile .picture').first().click()
@@ -210,6 +224,12 @@ test('作品详情中选词、翻图收集与嵌套编辑使用同一个悬浮�
     (await full.boundingBox())!.x + 1
   )
   await full.getByTitle('解除侧栏').click()
+  await full.getByTitle('收起组装器').click()
+  await page.setViewportSize({ width: 360, height: 740 })
+  await expect(orb).toBeInViewport({ ratio: 0.99 })
+  await shot(page, 'detail-mobile')
+  await orb.click()
+  await expect(full).toBeInViewport({ ratio: 0.99 })
   await full.locator('.mix-go').click()
   await expect(view).not.toBeAttached()
   await expect(page.getByLabel('风格正向词', { exact: true })).toHaveValue('watercolor')

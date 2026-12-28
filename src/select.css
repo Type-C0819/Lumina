@@ -1,0 +1,104 @@
+button.choice-trigger {
+  justify-content: space-between;
+  text-align: left;
+  gap: 6px;
+  transition:
+    border-color 0.16s,
+    background 0.16s,
+    box-shadow 0.16s;
+}
+.choice-trigger > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.choice-trigger > svg {
+  width: 15px;
+  height: 15px;
+  color: #bab5cc;
+  transition: transform 0.18s;
+}
+button.choice-trigger:not(:disabled):active {
+  transform: none;
+}
+button.choice-trigger:enabled:hover {
+  border-color: #75678e;
+}
+button.choice-trigger[aria-expanded='true'] {
+  border-color: #9e83d5;
+  box-shadow: 0 0 0 3px #b494ff1c;
+}
+.choice-trigger[aria-expanded='true'] > svg {
+  color: var(--lav);
+  transform: rotate(180deg);
+}
+.choice-list {
+  position: fixed;
+  z-index: 80;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #65577d transparent;
+  padding: 5px;
+  border: 1px solid #514660;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #272432, #1c1c25 85%);
+  box-shadow:
+    0 12px 36px #06050dcc,
+    inset 0 1px #ffffff0a;
+  color: #dedbe9;
+  font-size: 13px;
+  line-height: 1.5;
+  user-select: none;
+  animation: choice-in 0.14s ease-out;
+  transform-origin: top;
+}
+.choice-list[data-side='top'] {
+  transform-origin: bottom;
+}
+@keyframes choice-in {
+  from {
+    opacity: 0;
+    transform: scaleY(0.95);
+  }
+}
+.choice-list [role='option'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.choice-list [role='option'] + [role='option'] {
+  margin-top: 2px;
+}
+.choice-list [data-active='true'] {
+  background: #ffffff0f;
+  color: white;
+}
+.choice-list [aria-selected='true'] {
+  background: #b49aff20;
+  color: #e0cfff;
+}
+.choice-list [aria-selected='true'][data-active='true'] {
+  background: #b49aff30;
+}
+.choice-list svg {
+  color: var(--lav);
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.3;
+}
+.choice-list [aria-disabled='true'] {
+  color: var(--dim);
+  cursor: not-allowed;
+}
+@media (pointer: coarse) {
+  .choice-list [role='option'] {
+    min-height: 43px;
+  }
+}

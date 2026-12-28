@@ -1,3 +1,4 @@
+import { Select } from './Select'
 import { useState } from 'react'
 import {
   Box,
@@ -139,19 +140,22 @@ export function Services({
         </header>
         <fieldset disabled={busy}>
           <div className="profile-bar">
-            <select
-              aria-label="编辑服务"
+            <Select
+              label="编辑服务"
               value={draft.id}
-              onChange={(e) => load(profiles.find((p) => p.id === e.target.value)!)}
-            >
-              {profiles.map((p) => (
-                <option value={p.id} key={p.id}>
-                  {p.name}
-                  {config.active === p.id ? ' · 使用中' : ''}
-                </option>
-              ))}
-              {draft.id === 'new' && <option value="new">新服务</option>}
-            </select>
+              disabled={busy}
+              options={[
+                ...profiles.map((p) => ({
+                  value: p.id,
+                  label: p.name + (config.active === p.id ? ' · 使用中' : ''),
+                })),
+                ...(draft.id === 'new' ? [{ value: 'new', label: '新服务' }] : []),
+              ]}
+              onChange={(id) => {
+                const profile = profiles.find((p) => p.id === id)
+                if (profile) load(profile)
+              }}
+            />
             <input
               aria-label="服务名称"
               placeholder="服务名称"

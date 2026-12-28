@@ -24,7 +24,7 @@
   border-right: 1px solid #30303b;
 }
 .draft-scroll {
-  padding: 0 var(--gap);
+  padding: 0 var(--gap) 6px;
   overflow: auto;
   flex: 1;
   scrollbar-width: thin;
@@ -35,7 +35,8 @@
 .studio-preview-heading,
 .studio-preview-heading > div,
 .result-meta,
-.reel > div,
+.reel-toolbar,
+.reel .filmstrip,
 .quick-service {
   display: flex;
   align-items: center;
@@ -145,10 +146,10 @@
   font-size: 17px;
 }
 .studio-service-chip,
-.studio-output select,
+.studio-output .choice-trigger,
 .studio-output > div > div,
-.quick-service select,
-.reel select {
+.quick-service .choice-trigger,
+.reel .choice-trigger {
   width: 100%;
   height: 43px;
   margin-top: 8px;
@@ -183,7 +184,7 @@
   font-size: 13px;
   margin-top: 10px;
 }
-.quick-service select {
+.quick-service .choice-trigger {
   width: 70%;
   margin: 0;
   height: 35px;
@@ -204,7 +205,7 @@
   gap: 2px;
   padding: 3px;
 }
-.studio-output button {
+.studio-output button:not(.choice-trigger) {
   flex: 1;
   font-weight: 650;
 }
@@ -392,32 +393,61 @@
   text-overflow: ellipsis;
   overflow: hidden;
 }
+/* Keep generation notifications off the thumbnails and their controls. */
+body:has(.generator-main) > .toast {
+  top: 14px;
+  bottom: auto;
+}
+body:has(.generator-main) > .toast:not(:has(button)) {
+  pointer-events: none;
+}
 .reel {
-  padding: 0 var(--gap) 14px;
+  container: reel / inline-size;
+  padding: 0 var(--gap);
   background: #19191f;
   border-top: 1px solid #32323b;
   flex: none;
 }
-.reel > div:first-child {
-  height: 57px;
+.reel-toolbar {
+  height: 54px;
 }
-.reel button:first-child {
+.reel[data-expanded='false'] .reel-toolbar {
+  height: 46px;
+  justify-content: space-between;
+}
+.reel .reel-title {
   color: inherit;
   font-size: 16px;
   font-weight: 650;
 }
-.reel button:first-child svg {
+.reel .reel-title svg {
   color: #c8adff;
 }
-.reel select {
+.reel .choice-trigger {
   width: auto;
   font-size: 13px;
   margin: 0 auto 0 0;
-  height: 30px;
-  background: #19191f;
-  border: 0;
+  height: 31px;
+  background: #23232d;
+  border-color: #ffffff14;
+  color: #dcd8e8;
 }
-.reel span,
+.reel .reel-toggle {
+  height: 30px;
+  padding: 0 10px;
+  background: var(--tint);
+  color: var(--lav);
+  font-size: 12px;
+  gap: 5px;
+}
+.reel-toggle svg {
+  width: 16px;
+}
+.reel-toolbar button {
+  white-space: nowrap;
+  flex: none;
+}
+.reel-help,
 .reel p {
   font-size: 12px;
   color: var(--muted);
@@ -427,16 +457,32 @@
   width: 29px;
   background: #292931;
 }
+.reel-drawer {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 0.22s ease-out,
+    visibility 0.22s;
+}
+.reel-drawer[inert] {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
 .reel .filmstrip {
   overflow-x: auto;
+  overflow-y: hidden;
   gap: 12px;
-  padding: 0 0 9px;
   overscroll-behavior: contain;
   scrollbar-color: #85779f #282733;
   scrollbar-width: thin;
-  min-height: 78px;
+  min-height: 0;
+  min-width: 0;
+}
+.filmstrip p {
+  padding-block: 18px 35px;
 }
 .reel .filmstrip button {
+  margin-bottom: 16px;
   flex: none;
   position: relative;
   flex-direction: column;
@@ -493,7 +539,7 @@
   .studio-preview-heading {
     min-height: 62px;
   }
-  .reel > div:first-child {
+  .reel-toolbar {
     height: 48px;
   }
 }
@@ -508,7 +554,33 @@
     padding: 6px;
     font-size: 12px;
   }
-  .reel span {
+}
+@container reel (max-width: 620px) {
+  .reel-help {
+    display: none;
+  }
+}
+@container reel (max-width: 475px) {
+  .reel[data-expanded='true'] :is(.reel-toggle span, small) {
+    display: none;
+  }
+  .reel .reel-title {
+    font-size: 14px;
+    gap: 5px;
+  }
+  .reel-toolbar {
+    gap: 5px;
+  }
+  .reel .choice-trigger {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+  .reel .reel-toggle {
+    padding: 0 7px;
+  }
+}
+@container reel (max-width: 305px) {
+  .reel :is(button[title^='向'], .reel-title svg) {
     display: none;
   }
 }
@@ -526,9 +598,6 @@
   }
   .reel .filmstrip {
     gap: 8px;
-  }
-  .reel small {
-    display: none;
   }
   .studio-preview-stage {
     gap: 10px;
@@ -558,11 +627,5 @@
   .generator-page .picker-trigger-icon {
     width: 32px;
     height: 32px;
-  }
-  .reel select {
-    padding: 0;
-  }
-  .reel button:first-child {
-    font-size: 14px;
   }
 }

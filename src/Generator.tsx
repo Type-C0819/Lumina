@@ -1,3 +1,4 @@
+import { Select } from './Select'
 import { merged, Collect, type Prompts } from './assembly'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import './studio.css'
@@ -740,39 +741,38 @@ export function Generator({
                 <Settings2 />
               </button>
             </div>
-            {(config.profiles?.length ?? 0) > 1 && (
+            {config.profiles && config.profiles.length > 1 && (
               <label className="quick-service">
                 当前服务
-                <select
+                <Select
+                  label="当前服务"
                   value={profile?.id}
                   disabled={switching || busy}
-                  onChange={(e) => activate(e.target.value)}
-                >
-                  {config.profiles?.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+                  options={config.profiles.map((p) => ({ value: p.id, label: p.name }))}
+                  onChange={activate}
+                />
               </label>
             )}
             <div className="studio-output">
               <label>
                 画面比例
-                <select value={size} onChange={(e) => setSize(e.target.value)}>
-                  {Object.entries({
+                <Select
+                  label="画面比例"
+                  value={size}
+                  onChange={setSize}
+                  options={Object.entries({
                     '1024x1024': '1:1',
                     '832x1216': '2:3',
                     '1216x832': '3:2',
                     '768x1344': '9:16',
                     '1344x768': '16:9',
                     auto: '自动',
-                  }).map(([k, v]) => (
-                    <option key={k} value={k} disabled={protocol === 'novelai' && k === 'auto'}>
-                      {v}　{k === 'auto' ? '' : k.replace('x', ' × ')}
-                    </option>
-                  ))}
-                </select>
+                  }).map(([value, ratio]) => ({
+                    value,
+                    label: value === 'auto' ? ratio : `${ratio}　${value.replace('x', ' × ')}`,
+                    disabled: protocol === 'novelai' && value === 'auto',
+                  }))}
+                />
               </label>
               <div>
                 候选张数

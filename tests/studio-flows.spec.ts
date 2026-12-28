@@ -34,7 +34,14 @@ test('查法典：公共配方、个人动作与新保存的画风在同一弹�
   await b('我的词库').click()
   await b('新增词条').click()
   await page.getByPlaceholder('例如：原创角色名 / 回眸动作').fill('抬手摘花')
-  await page.locator('.personal-form select').selectOption('action')
+  const kind = page.getByRole('combobox', { name: '分类' })
+  await kind.click()
+  await shot(page, 'categories')
+  await kind.press('Escape')
+  await expect(page.locator('.entry-dialog')).toBeVisible()
+  await expect(page.getByRole('listbox', { name: '分类' })).not.toBeAttached()
+  await kind.click()
+  await page.getByRole('option', { name: '动作' }).click()
   await page.locator('.personal-form textarea').first().fill('picking flowers')
   await shot(page, 'entry')
   await b('保存到我的词库').click()
@@ -78,6 +85,12 @@ test('配置多个中转服务：测试草稿不切换，模型搜索、保存�
   await page.goto('/')
   await b('生图工坊').click()
   await page.locator('.studio-service-chip').click()
+  const editor = page.getByRole('combobox', { name: '编辑服务' })
+  await editor.click()
+  await expect(page.getByRole('option', { selected: true })).toContainText('使用中')
+  await shot(page, 'service-select')
+  await editor.press('Escape')
+  await expect(editor).toBeFocused()
   await b('新增服务').click()
   await page.getByLabel('服务名称').fill('中转 B')
   await page.getByLabel('服务地址').fill('https://images.example/v1')
@@ -100,24 +113,91 @@ test('配置多个中转服务：测试草稿不切换，模型搜索、保存�
   const second = await config()
   expect(second.active).not.toEqual(orig.active)
   expect(JSON.stringify(second)).not.toContain('dummy-local')
-  await page.locator('.quick-service select').selectOption(orig.active)
-  await expect
-    .poll(config)
-    .toEqual({
-      ...second,
-      active: orig.active,
-      model: orig.model,
-      base_url: orig.base_url,
-      protocol: orig.protocol,
-      api_key_configured: orig.api_key_configured,
-      response_format: orig.response_format,
+  const quick = page.getByRole('combobox', { name: '当前服务' })
+  await quick.click()
+  await page
+    .getByRole('option', {
+      name: orig.profiles.find((p: { id: string }) => p.id === orig.active).name,
+      exact: true,
     })
-  await page.locator('.quick-service select').selectOption(second.active)
+    .click()
+  await expect.poll(config).toEqual({
+    ...second,
+    active: orig.active,
+    model: orig.model,
+    base_url: orig.base_url,
+    protocol: orig.protocol,
+    api_key_configured: orig.api_key_configured,
+    response_format: orig.response_format,
+  })
+  await quick.click()
+  await page.getByRole('option', { name: '中转 B', exact: true }).click()
   await expect(page.locator('.studio-service-chip')).toContainText('test-beta')
   await page.locator('.studio-service-chip').click()
   await expect(page.locator('.studio-secret-row input')).toHaveValue('')
+  await editor.click()
+  await shot(page, 'multi-service-select')
+  await editor.press('Home')
+  await editor.press('Enter')
+  await expect(editor).not.toContainText('中转 B')
+  await editor.click()
+  await page.getByRole('option', { name: /中转 B/ }).click()
+  await expect(editor).toContainText('中转 B')
   page.once('dialog', (d) => d.accept())
   await b('删除服务').click()
   await expect.poll(config).toEqual(orig)
   expect(tested).toBe(1)
+})
+
+test('画面比例菜单跳过禁用项、快捷键隔离、窄屏与历史开关', async ({ page }) => {
+  await page.route('**/local/generator/config', (route) =>
+    route.fulfill({
+      json: {
+        base_url: 'https://images.example/v1',
+        model: 'mock',
+        protocol: 'novelai',
+        response_format: 'auto',
+        api_key_configured: true,
+      },
+    })
+  )
+  await page.goto('/')
+  await btn(page, '生图工坊').click()
+  await expect(page.locator('.studio-service-chip')).toContainText('mock')
+  const size = page.getByRole('combobox', { name: '画面比例' })
+  await size.press('Space')
+  await expect(page.getByRole('option', { name: '自动' })).toHaveAttribute('aria-disabled', 'true')
+  await shot(page, 'size-select')
+  await page.getByRole('option', { name: '自动' }).click({ force: true })
+  await expect(size).toHaveAttribute('aria-expanded', 'true')
+  await size.press('End')
+  await size.press('ArrowDown')
+  await size.press('Enter')
+  await expect(size).toContainText('16:9')
+  await size.press('ArrowUp')
+  await size.press('ArrowUp')
+  await size.press('Enter')
+  await expect(size).toContainText('9:16')
+  await btn(page, '提示词组装器').click()
+  await size.click()
+  await size.press('Escape')
+  await expect(page.locator('.mix-dial')).toBeVisible()
+  await expect(size).toHaveAttribute('aria-expanded', 'false')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.mix-dial')).not.toBeAttached()
+  await size.click()
+  await page.locator('.studio-preview-heading').click()
+  await expect(size).toHaveAttribute('aria-expanded', 'false')
+  await page.setViewportSize({ width: 320, height: 660 })
+  await btn(page, '展开历史').click()
+  await expect(page.locator('.filmstrip')).toBeVisible()
+  const filter = page.getByRole('combobox', { name: '筛选生图历史' })
+  await filter.click()
+  await expect(page.getByRole('listbox', { name: '筛选生图历史' })).toBeInViewport({ ratio: 0.99 })
+  await shot(page, 'mobile-history-select')
+  await filter.press('Tab')
+  await expect(filter).toHaveAttribute('aria-expanded', 'false')
+  await btn(page, '收起历史').click()
+  await expect(page.locator('.filmstrip')).toBeHidden()
+  expect(await page.locator('.reel').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
 })

@@ -1,3 +1,4 @@
+import { Select } from './Select'
 import {
   useLayoutEffect,
   useEffect,
@@ -198,13 +199,12 @@ function PieceDialog({
           close()
         }}
       >
-        <select aria-label="移至槽位" value={slot} onChange={(e) => move(e.target.value as Slot)}>
-          {slots.map((k) => (
-            <option value={k} key={k}>
-              {titles[k]}
-            </option>
-          ))}
-        </select>
+        <Select
+          label="移至槽位"
+          value={slot}
+          options={slots.map((value) => ({ value, label: titles[value] }))}
+          onChange={move}
+        />
         <textarea
           aria-label="标签内容"
           rows={5}
@@ -510,6 +510,8 @@ export function FloatingComposer({ dictionary }: { dictionary: boolean }) {
     if (closed || dock) return
     function escape(e: KeyboardEvent) {
       if (e.key !== 'Escape' || e.isComposing) return
+      if (e.target instanceof Element && e.target.matches('[role="combobox"][aria-expanded="true"]'))
+        return
       if (document.querySelector('dialog[open]:last-of-type') !== (surface?.dialog ?? null)) return
       e.preventDefault()
       e.stopPropagation()

@@ -50,7 +50,7 @@
   padding: 12px 30px;
   border-bottom: 1px solid #ffffff12;
 }
-.profile-bar select,
+.profile-bar .choice-trigger,
 .profile-bar input {
   padding: 9px 12px;
   border: 1px solid #ffffff16;
@@ -61,7 +61,7 @@
   color: inherit;
   font: inherit;
 }
-.profile-bar button {
+.profile-bar button:not(.choice-trigger) {
   color: #cab4ff;
 }
 .svc-columns {
@@ -248,7 +248,7 @@
   .service-sheet h2 {
     font-size: 18px;
   }
-  .profile-bar select,
+  .profile-bar .choice-trigger,
   .profile-bar input {
     flex-basis: 40%;
   }
