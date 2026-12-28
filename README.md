@@ -63,7 +63,7 @@ npm.cmd run build
 
 源码仓库包含 **361,138 条离线词条**：18,961 条 Grimoire 配方（部分含成人内容），以及 342,177 条 Danbooru 中文标签，涵盖角色、画师、作品和通用标签。第一次打开「提示词典」或通过 MCP 查词时，程序会从两份压缩快照自动建立本地索引，无需下载数据库或配置个人目录。
 
-已有的 `lexicon/catalog.sqlite3` 会优先于仓库快照。中文标签的原始来源和再分发许可尚未确认，请勿将其转发到仓库之外。更新方法和来源说明见[离线词典](lexicon/README.md)。
+已有的 `lexicon/catalog.sqlite3` 会优先于仓库快照。中文标签来自 ffdkj 的《Danbooru Tag 中英文对照表》。数据处理、更新和分发说明见[离线词典](lexicon/README.md)。
 
 ### 本机配置和隐私
 
@@ -103,12 +103,15 @@ npm.cmd run test:ui -- lexicon.spec
 .\package_windows.ps1 -Python .\.venv\Scripts\python.exe
 ```
 
-默认只打包 Grimoire 配方。为团队内部测试打包完整词典时，在脚本命令末尾加上 `-IncludeDanbooru`。
+默认只打包 Grimoire 配方。需要完整词典时，在脚本命令末尾加上 `-IncludeDanbooru`。脚本会把所选词典的许可原文嵌入 EXE，并在 ZIP 中附上可单独阅读的副本。
 
-脚本会构建前端，从指定的词典快照重建发布索引，生成 `发布\Lumina.exe` 和根目录的 `Lumina.zip`。默认不读取开发者的图库或已有词典数据库。只分发生成的 ZIP，不要打包整个工作目录。发布文件适合放在 GitHub Releases，不随源码提交。
+脚本会构建前端，从指定的词典快照重建发布索引，默认生成 `发布\Lumina.exe` 和 `发布\Lumina.zip`。如果指定了 `-OutputDir`，压缩包会随 EXE 一起放到该目录；也可以用 `-ZipPath` 单独指定相对于项目根目录的压缩包路径。脚本不读取开发者的图库或已有词典数据库。只分发生成的 ZIP，不要打包整个工作目录。发布文件适合放在 GitHub Releases，不随源码提交。
 
 ## 素材与许可
 
 - 示例图来自标注为 CC0 的 `mirav/anime-synthetics`，逐图来源见 [samples/CREDITS.md](samples/CREDITS.md)。配套提示词是演示用描述，并非原始生成参数。
 - 字体许可：[Manrope](public/fonts/Manrope-OFL.txt)、[Noto Serif SC](public/fonts/SerifSC-OFL.txt)。
-- [Grimoire 的 MIT 许可](lexicon/LICENSE.grimoire) 仅适用于对应词典内容，不代表 Lumina 源码或其他数据的许可。项目源码尚未指定许可证。
+- Grimoire 配方：Copyright (c) 2026 缪缪的小水泡，[MIT 许可](lexicon/LICENSE.grimoire)。
+- Danbooru 中文标签：[ffdkj / Danbooru Tag 中英文对照表](https://github.com/ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table)，Copyright (c) 2026 ffdkj，[MIT 许可](lexicon/LICENSE.danbooru)。
+
+分发词典或包含词典的构建产物时，请保留对应的版权声明和许可全文。以上许可仅适用于各自的第三方内容，Lumina 源码尚未指定许可证。

@@ -1,7 +1,7 @@
 ﻿param(
     [string] $Python = 'python',
     [string] $OutputDir = '发布',
-    [string] $ZipPath = 'Lumina.zip',
+    [string] $ZipPath = "$OutputDir\Lumina.zip",
     [switch] $IncludeDanbooru,
     [switch] $SkipUiBuild
 )
@@ -17,10 +17,16 @@ try {
     $work = Join-Path $root '.work\friend-build'
     New-Item -ItemType Directory -Force -Path $out, $work | Out-Null
 
-    $inputs = @('samples\index.json', 'lexicon\grimoire.jsonl.gz', 'lexicon\LICENSE.grimoire', '友享版说明.txt', 'MCP接入.md')
-    if ($IncludeDanbooru) { $inputs += 'lexicon\danbooru.jsonl.gz' }
+    # Keep the snapshots, embedded notices and ZIP notices in sync.
+    $sources = @('grimoire')
+    if ($IncludeDanbooru) { $sources += 'danbooru' }
+    $inputs = @('samples\index.json', '友享版说明.txt', 'MCP接入.md')
+    foreach ($source in $sources) {
+        $inputs += "lexicon\$source.jsonl.gz"
+        $inputs += "lexicon\LICENSE.$source"
+    }
     foreach ($required in $inputs) {
-        if (-not (Test-Path -LiteralPath (Join-Path $root $required))) { throw "Missing build input: $required" }
+        if (-not (Test-Path -LiteralPath (Join-Path $root $required) -PathType Leaf)) { throw "Missing build input: $required" }
     }
     if (-not (Get-Command $Python -ErrorAction SilentlyContinue)) {
         $Python = (Resolve-Path -LiteralPath $Python -ErrorAction Stop).Path
@@ -50,9 +56,11 @@ try {
     $data = @(
         '--add-data', "$root\dist;dist",
         '--add-data', "$root\samples;samples",
-        '--add-data', "$bundle\catalog.sqlite3;lexicon",
-        '--add-data', "$root\lexicon\LICENSE.grimoire;lexicon"
+        '--add-data', "$bundle\catalog.sqlite3;lexicon"
     )
+    foreach ($source in $sources) {
+        $data += @('--add-data', "$root\lexicon\LICENSE.$source;lexicon")
+    }
     $hidden = @(
         '--hidden-import', 'pystray._win32',
         '--hidden-import', 'uvicorn.loops.asyncio',
@@ -69,16 +77,19 @@ try {
 
     Copy-Item -LiteralPath (Join-Path $root '友享版说明.txt') -Destination (Join-Path $out '使用说明.txt') -Force
     Copy-Item -LiteralPath (Join-Path $root 'MCP接入.md') -Destination (Join-Path $out 'MCP接入.md') -Force
-    Copy-Item -LiteralPath (Join-Path $root 'lexicon\LICENSE.grimoire') -Destination (Join-Path $out '词典许可-LICENSE.grimoire.txt') -Force
     if (-not (Test-Path -LiteralPath $work -PathType Container)) { New-Item -ItemType Directory -Force -Path $work | Out-Null }
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $items = @(
         (Get-Item -LiteralPath (Join-Path $out 'Lumina.exe')),
         (Get-Item -LiteralPath (Join-Path $out '使用说明.txt')),
-        (Get-Item -LiteralPath (Join-Path $out 'MCP接入.md')),
-        (Get-Item -LiteralPath (Join-Path $out '词典许可-LICENSE.grimoire.txt'))
+        (Get-Item -LiteralPath (Join-Path $out 'MCP接入.md'))
     )
+    foreach ($source in $sources) {
+        $notice = Join-Path $out "词典许可-LICENSE.$source.txt"
+        Copy-Item -LiteralPath (Join-Path $root "lexicon\LICENSE.$source") -Destination $notice -Force
+        $items += Get-Item -LiteralPath $notice
+    }
     # Antivirus may briefly inspect the freshly written EXE; retry opening it.
     $packed = $false
     for ($attempt = 1; $attempt -le 8 -and -not $packed; $attempt++) {

@@ -33,4 +33,10 @@
 · 要完整迁移原始存档，先完全退出画廊和相关 MCP 进程，再复制整个 data 文件夹。
   生图服务密钥受原 Windows 用户保护，复制文件并不保证能在另一台电脑上使用。
 
-Grimoire 许可见随包的「词典许可-LICENSE.grimoire.txt」，仅适用于对应的 Grimoire 内容。
+词典来源与版权
+--------------
+· Grimoire 配方：Copyright (c) 2026 缪缪的小水泡。MIT 许可全文见「词典许可-LICENSE.grimoire.txt」。
+· 若包含 Danbooru 中文标签，其翻译表来自 ffdkj 的《Danbooru Tag 中英文对照表》，由 Lumina 转换为离线索引。
+  Copyright (c) 2026 ffdkj <2624696826@qq.com>。MIT 许可全文见「词典许可-LICENSE.danbooru.txt」。
+  https://github.com/ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table
+· 转发时请保留 ZIP 中对应的版权和许可文件。这些许可适用于相应词典，不是 Lumina 的软件许可证。

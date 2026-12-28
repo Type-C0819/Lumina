@@ -27,9 +27,10 @@ originals/
 thumbnails/
 generation_history/
 
-# Share the two prompt snapshots with invited collaborators in the private repository.
+# Track only the dictionary snapshots, their notices and documentation.
 /lexicon/*
 !/lexicon/LICENSE.grimoire
+!/lexicon/LICENSE.danbooru
 !/lexicon/README.md
 !/lexicon/grimoire.jsonl.gz
 !/lexicon/danbooru.jsonl.gz
@@ -39,6 +40,7 @@ catalog.sqlite3*
 # Windows releases and exported gallery backups (Lumina-YYYY-MM-DD.zip)
 /发布/
 /Lumina.exe
+/Lumina.zip
 /Lumina-*.exe
 Lumina-*.zip
 

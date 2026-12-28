@@ -5,9 +5,17 @@
 | 文件 | 本次条数 | 用途 |
 | --- | ---: | --- |
 | `grimoire.jsonl.gz` | 18,961 | 默认随源码提供的配方，含成人向内容。保留 [Grimoire 许可](LICENSE.grimoire)。 |
-| `danbooru.jsonl.gz` | 342,177 | 与受邀协作者共享的中文标签词典，含角色、画师、作品等标签。Windows 打包时可选择是否内置。 |
+| `danbooru.jsonl.gz` | 342,177 | 角色、画师、作品等中文标签。Windows 打包时可选择是否内置。保留 [ffdkj 许可](LICENSE.danbooru)。 |
 | `catalog.sqlite3` | 取决于本机版本 | 已有的本机索引，优先于自动缓存。不要提交此文件。 |
 | `.cache/` | — | 根据快照内容生成的缓存。关闭画廊和 MCP 后可以清理，后续查词会重建。 |
+
+## 中文标签来源与版权
+
+- **上游**：[ffdkj / Danbooru Tag 中英文对照表](https://github.com/ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table)，上游以 `tag.sqlite` 提供英文标签、中文译名、分类和引用次数。
+- **版权**：`Copyright (c) 2026 ffdkj <2624696826@qq.com>`
+- **许可**：[MIT 许可原文](LICENSE.danbooru)与[上游 LICENSE（a7bf306）](https://github.com/ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table/blob/a7bf306c8a63c65a6a10355fe68b1f1ff2be4d5d/LICENSE)一致。该提交用于核对许可，并非本地词条的版本号。
+
+Lumina 提供的是经过整理的离线快照，不是上游数据库的原样副本。导入时按分类整理标签，合并本地分片中的作品名和别名，再将词条导出为压缩的 JSON Lines 文件。首次查词时生成 SQLite 检索索引。上游会持续更新，因此本地的 342,177 条标签不一定与上游当前数量相同。
 
 ## 为什么不直接提交数据库？
 
@@ -32,7 +40,7 @@
 仅当你持有两套原始数据并准备重新编制词典时，才需要下面的环境变量。两者应成对设置，不要把真实的个人路径写进项目代码。
 
 - `LUMINA_GRIMOIRE`：包含 `grimoire-sfw.json.gz` 与 `LICENSE.grimoire` 的文件夹。
-- `LUMINA_DANBOORU`：包含 `manifest.json`、`characters.jsonl`、`artists.jsonl` 和 `tags/*.jsonl` 的文件夹。构建时会核对分片清单、文件摘要和分类计数。
+- `LUMINA_DANBOORU`：包含 `manifest.json`、`characters.jsonl`、`artists.jsonl` 和 `tags/*.jsonl` 的文件夹。构建时会核对分片清单、文件摘要和分类计数。这里需要预处理后的分片，不能直接传入上游的 `tag.sqlite`。
 
 ```powershell
 # 将两个示例路径改为实际目录；把试建结果放在 .work，避免覆盖正在使用的词典。
@@ -58,9 +66,13 @@ $env:LUMINA_LEXICON = '.work/new-lexicon'
 
 ### 共享与发布
 
-两份快照均从原有的 `catalog.sqlite3` 导出。Grimoire 的 MIT 许可只适用于配方。Danbooru 中文标签的本地清单记录了源表、分类和校验值，未注明下载地址或许可，尚无法核实译名和别名的来源。请将这份快照留在私有协作仓库中，不要对外转发。若计划公开仓库，先核实授权与署名要求；如果无法确认，应从不含该快照及其提交历史的副本发布。
+两份词典各自采用 MIT 许可，允许修改和再分发。分发副本或其中的实质性部分时，请保留对应的版权声明和许可声明。最简单的做法是随数据附上完整的许可文件（含免责声明）。
 
-Windows 打包默认只将 Grimoire 放入 EXE。如需为团队内部测试打包全部 361,138 条词条，可在项目根目录执行：
+- **单独分发快照或索引**：Grimoire 配方附 [LICENSE.grimoire](LICENSE.grimoire)，中文标签附 [LICENSE.danbooru](LICENSE.danbooru)。合并索引 `catalog.sqlite3` 包含两者时，两份都要附上。转换格式或压缩不改变这一要求。
+- **更新词典**：导出工具只刷新 `.jsonl.gz` 数据。更新时核对上游署名和许可，保留原文，并记录本次所用的数据版本或校验值。
+- **分发 Windows 版**：脚本将对应许可嵌入 EXE，并在 `Lumina.zip` 中附上 `词典许可-LICENSE.grimoire.txt`；含中文标签时还会附上 `词典许可-LICENSE.danbooru.txt`。请保留这些文件。
+
+默认 Windows 版只含 Grimoire。要打包全部 361,138 条词条，请在项目根目录执行：
 
 ```powershell
 .\package_windows.ps1 -Python .\.venv\Scripts\python.exe -IncludeDanbooru
