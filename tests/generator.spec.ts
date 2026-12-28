@@ -71,7 +71,9 @@ test('生图工坊、我的词库与联动角色出现', async ({ page }) => {
     await page.getByRole('option', { name, exact: true }).click()
     await expect(insert).toHaveText('指定槽位')
   }
-  await expect(page.locator('.slot-switch button')).toHaveText(['风格 0', '正面 2', '负面 1'])
+  await page.getByRole('button', { name: '打开组装器' }).click()
+  await expect(page.locator('.mix-section small')).toHaveText(['0', '2', '1'])
+  await page.getByTitle('收起组装器').click()
   await page.getByRole('button', { name: '生图工坊', exact: true }).click()
   await expect(page.getByRole('heading', { name: '生图工坊', exact: true })).toBeVisible()
   await expect(page.locator('.studio-picker-trigger').nth(1)).toContainText('选择角色')

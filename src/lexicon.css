@@ -1396,10 +1396,7 @@
   color: #ffc5d8;
 }
 .pick-bridge,
-.entry-actions,
-.entry-slot,
-.entry-slot div,
-.style-row {
+.entry-actions {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -1427,16 +1424,6 @@
 .personal-insert button {
   font-size: 12px;
 }
-.style-row img,
-.style-row > svg {
-  width: 50px;
-  height: 50px;
-  border-radius: 9px;
-  object-fit: cover;
-}
-.style-row b {
-  overflow-wrap: anywhere;
-}
 .entry-dialog > .panel {
   width: min(690px, 94vw);
   background: radial-gradient(ellipse 510px 300px at 0 0, #30283e, transparent), #1b1b23;
@@ -1455,8 +1442,7 @@
 .personal-form h3 {
   font-size: 20px;
 }
-.entry-dialog label,
-.entry-slot {
+.entry-dialog label {
   font-size: 14px;
   font-weight: 600;
 }
@@ -1470,30 +1456,25 @@
   background: #121218;
   width: 100%;
 }
-.entry-slot {
-  justify-content: space-between;
-  color: #d9d6e3;
+.entry-prompt {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto auto;
+  gap: 6px;
 }
-.entry-slot div {
-  background: #131319;
-  padding: 4px;
-  border-radius: 10px;
-  gap: 3px;
+.entry-prompt textarea {
+  grid-column: 1/-1;
 }
-.entry-slot button {
-  padding: 7px 20px;
-  font-size: 13px;
-  color: #b7b7c0;
-}
-.entry-slot button[aria-pressed='true'] {
-  background: #44395d;
-  color: #decaff;
-}
-.entry-dialog .personal-form > label:first-of-type {
+.entry-prompt label {
   color: #b8ceff;
 }
-.entry-dialog .personal-form > label:nth-of-type(2) {
-  color: #efb0c0;
+.entry-prompt .icon {
+  width: 28px;
+  height: 28px;
+}
+.entry-prompt svg {
+  width: 15px;
+  height: 15px;
 }
 .entry-actions {
   position: sticky;
@@ -1571,13 +1552,6 @@
     padding: 16px 16px 0;
     gap: 13px;
   }
-  .entry-slot {
-    flex-wrap: wrap;
-    font-size: 13px;
-  }
-  .entry-slot button {
-    padding: 6px 11px;
-  }
   .dict-library-tabs button {
     padding: 6px 9px;
   }
@@ -1603,5 +1577,83 @@
   .lex-page .dict-library-tabs button {
     padding-inline: 6px;
     font-size: 11px;
+  }
+}
+
+/* The standalone dictionary shares the global panel. Only lookup dialogs use a local basket. */
+.lex-page .dict-workspace {
+  grid-template-columns: clamp(185px, 16vw, 240px) minmax(0, 1fr);
+}
+.lex-page .private-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+.lex-page .dict-workspace .personal-library {
+  grid-column: 1/-1;
+}
+.dict-assembly {
+  display: flex;
+  background: #1b1926eb;
+  border: 1px solid #c3aeff40;
+  border-radius: 9px;
+  margin-left: 8px;
+  padding: 2px;
+}
+.dict-assembly button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 9px;
+  color: #dccbff;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  min-height: 0;
+  font:
+    500 12px Manrope,
+    'Microsoft YaHei UI',
+    sans-serif;
+}
+.dict-assembly .choice-trigger {
+  width: auto;
+  min-width: 0;
+  color: #e2dfea;
+}
+.dict-assembly svg {
+  width: 14px;
+  height: 14px;
+}
+.dict-assembly button:is(:hover, [aria-pressed='true']) {
+  background: #ad91ff28;
+  color: white;
+}
+.dict-assembly b {
+  font-size: 11px;
+  color: #bdabed;
+}
+@media (max-width: 1149px) {
+  .dict-assembly .dict-pin {
+    display: none;
+  }
+}
+@media (max-width: 1060px) {
+  .lex-page .dict-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 540px) {
+  .dict-assembly {
+    margin-left: 0;
+  }
+  .dict-assembly button {
+    padding: 3px 5px;
+    gap: 4px;
+  }
+  .dict-assembly button:first-child span {
+    display: none;
+  }
+}
+@media (max-width: 400px) {
+  .dict-assembly .choice-trigger {
+    display: none;
   }
 }

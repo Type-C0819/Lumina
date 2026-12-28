@@ -11,7 +11,7 @@ import {
   type Piece,
   type Prompts,
 } from './assembly'
-import { Modal, image, styleKey } from './core'
+import { Modal } from './core'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import {
@@ -36,6 +36,8 @@ import {
   ListFilter,
   LoaderCircle,
   Palette,
+  PanelRight,
+  PanelRightClose,
   Plus,
   Pencil,
   Trash2,
@@ -133,6 +135,11 @@ function PersonalLibrary({
   const [items, setItems] = useState<PersonalPrompt[]>([])
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState<PersonalPrompt | Omit<PersonalPrompt, 'id'> | null>(null)
+  // New entries contain only a subject prompt. Preserve old routing and paired text on edit.
+  const original = draft && 'id' in draft ? items.find((entry) => entry.id === draft.id) : undefined
+  const legacy =
+    !!original &&
+    (!!original.negative_prompt || (!!original.slot && original.slot !== 'positive_prompt'))
   const [busy, setBusy] = useState(false)
   const load = async (q = query) => {
     try {
@@ -210,7 +217,12 @@ function PersonalLibrary({
           >
             <div className="spread">
               <h3>{'id' in draft ? '编辑词条' : '新增我的词条'}</h3>
-              <button type="button" aria-label="关闭词条编辑" className="icon" onClick={() => setDraft(null)}>
+              <button
+                type="button"
+                aria-label="关闭词条编辑"
+                className="icon"
+                onClick={() => setDraft(null)}
+              >
                 <X />
               </button>
             </div>
@@ -235,41 +247,49 @@ function PersonalLibrary({
                 />
               </label>
             </div>
-            <div className="entry-slot">
-              默认组装位置
-              <div>
-                {slots.map((k) => (
-                  <button
-                    type="button"
-                    key={k}
-                    aria-pressed={k === (draft.slot || 'positive_prompt')}
-                    onClick={() => setDraft({ ...draft, slot: k })}
-                  >
-                    {targets[k]}
-                  </button>
-                ))}
+            {(!legacy || original?.positive_prompt || !original?.negative_prompt) && (
+              <div className="entry-prompt">
+                <label htmlFor="entry-positive">
+                  {draft.slot === 'style_prompt'
+                    ? '风格提示词（旧词条）'
+                    : draft.slot === 'negative_prompt'
+                      ? '反向提示词（旧词条）'
+                      : '正向提示词'}
+                </label>
+                <CopyButton title="复制词条提示词" text={draft.positive_prompt} />
+                <button
+                  type="button"
+                  className="icon"
+                  title="清空词条提示词"
+                  disabled={!draft.positive_prompt}
+                  onClick={() => setDraft({ ...draft, positive_prompt: '' })}
+                >
+                  <Trash2 />
+                </button>
+                <textarea
+                  id="entry-positive"
+                  required={!legacy}
+                  rows={legacy ? 3 : 5}
+                  maxLength={30000}
+                  placeholder="填写角色特征、动作、场景等，加入组合时会追加到主体正向词"
+                  data-prompt-slot={draft.slot || 'positive_prompt'}
+                  value={draft.positive_prompt}
+                  onChange={(e) => setDraft({ ...draft, positive_prompt: e.target.value })}
+                />
               </div>
-            </div>
-            <label>
-              正向提示词
-              <textarea
-                rows={3}
-                maxLength={30000}
-                data-prompt-slot={draft.slot || 'positive_prompt'}
-                value={draft.positive_prompt}
-                onChange={(e) => setDraft({ ...draft, positive_prompt: e.target.value })}
-              />
-            </label>
-            <label>
-              反向提示词
-              <textarea
-                rows={3}
-                maxLength={30000}
-                data-prompt-slot="negative_prompt"
-                value={draft.negative_prompt}
-                onChange={(e) => setDraft({ ...draft, negative_prompt: e.target.value })}
-              />
-            </label>
+            )}
+            {legacy && original?.negative_prompt && (
+              <label>
+                绑定反向词（旧词条）
+                <textarea
+                  rows={3}
+                  maxLength={30000}
+                  data-prompt-slot="negative_prompt"
+                  value={draft.negative_prompt}
+                  onChange={(e) => setDraft({ ...draft, negative_prompt: e.target.value })}
+                />
+              </label>
+            )}
             <label>
               别名
               <input
@@ -292,7 +312,14 @@ function PersonalLibrary({
               <button type="button" className="soft" onClick={() => setDraft(null)}>
                 取消
               </button>
-              <button className="primary" disabled={busy}>
+              <button
+                className="primary"
+                disabled={
+                  busy ||
+                  !draft.name.trim() ||
+                  !(draft.positive_prompt.trim() || draft.negative_prompt.trim())
+                }
+              >
                 {busy ? '保存中…' : '保存到我的词库'}
               </button>
             </div>
@@ -320,13 +347,19 @@ function PersonalLibrary({
                   </button>
                 </span>
               </div>
-              {item.positive_prompt && <p data-prompt-slot={item.slot || 'positive_prompt'}>{item.positive_prompt}</p>}
-              {item.negative_prompt && <p className="personal-negative">负面：<span data-prompt-slot="negative_prompt">{item.negative_prompt}</span></p>}
+              {item.positive_prompt && (
+                <p data-prompt-slot={item.slot || 'positive_prompt'}>{item.positive_prompt}</p>
+              )}
+              {item.negative_prompt && (
+                <p className="personal-negative">
+                  负面：<span data-prompt-slot="negative_prompt">{item.negative_prompt}</span>
+                </p>
+              )}
               {item.notes && <small>{item.notes}</small>}
               <div className="personal-insert">
                 <button className="soft" onClick={() => add(contents(item), item.name)}>
                   <CirclePlus />
-                  加入组合
+                  {target ? '加入组合' : '加入组装器'}
                 </button>
                 <Select
                   label="指定加入槽位"
@@ -403,46 +436,6 @@ function useDictionary() {
 const DictionaryContext = createContext<ReturnType<typeof useDictionary>>(null!)
 export function DictionaryProvider({ children }: { children: ReactNode }) {
   return <DictionaryContext.Provider value={useDictionary()}>{children}</DictionaryContext.Provider>
-}
-
-function StyleLibrary({ add }: { add: (fields: Prompts, title: string) => void }) {
-  const { snapshot } = useGallery()
-  const [q, filter] = useState('')
-  const styles = (snapshot.styles ?? []).filter((s) =>
-    `${s.name} ${s.prompt} ${s.negative_prompt || ''}`.toLowerCase().includes(q.trim().toLowerCase())
-  )
-  return (
-    <div className="personal-library">
-      <div className="personal-toolbar">
-        <input
-          aria-label="搜索我的画风"
-          placeholder="搜索画风名称、正向或反向词…"
-          value={q}
-          onChange={(e) => filter(e.target.value)}
-        />
-      </div>
-      <div className="personal-list">
-        {styles.map((s) => (
-          <article className="personal-item" key={styleKey(s)}>
-            <div className="style-row">
-              {s.works?.length ? <img alt="" src={image(s.works[0])} /> : <Palette />}
-              <b>{s.name}</b>
-            </div>
-            <p>{s.prompt}</p>
-            {s.negative_prompt && <p className="personal-negative">反向：{s.negative_prompt}</p>}
-            <button
-              className="soft"
-              onClick={() => add({ style_prompt: s.prompt, negative_prompt: s.negative_prompt }, s.name)}
-            >
-              <Plus />
-              加入组合
-            </button>
-          </article>
-        ))}
-      </div>
-      {!styles.length && <p>没有匹配的画风。可先到画风库保存一套预设。</p>}
-    </div>
-  )
 }
 
 function CategoryMenu({
@@ -647,13 +640,7 @@ function Composer({
           disabled={!ready.length && !shared}
           onClick={() => apply(materialize(mix, nai))}
         >
-          {shared
-            ? '完成组装'
-            : target
-              ? ready.length > 1
-                ? '分栏填入'
-                : `追加到${targets[ready[0] || field]}`
-              : '前往生图工坊'}
+          {shared ? '完成组装' : ready.length > 1 ? '分栏填入' : `追加到${targets[ready[0] || field]}`}
           <ArrowUpRight />
         </button>
       </div>
@@ -680,7 +667,7 @@ export function Lexicon({ target, apply, close, shared }: Props) {
   function add(fields: Prompts, title: string) {
     setMix(collect(mix, fields, title))
     setField(slots.find((k) => fields[k]) || field)
-    notify('已加入提示词组合')
+    notify(isolated ? '已加入提示词组合' : '已加入组装器')
   }
   const [scope, setScope] = useState<Source>('')
   const [section, setSection] = useState('')
@@ -691,7 +678,7 @@ export function Lexicon({ target, apply, close, shared }: Props) {
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [menu, setMenu] = useState('')
-  const [personalTab, setPersonalTab] = useState<false | 'personal' | 'styles'>(false)
+  const [personalTab, setPersonalTab] = useState(false)
   const [detail, show] = useState('')
   const search = useRef<HTMLInputElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
@@ -709,6 +696,10 @@ export function Lexicon({ target, apply, close, shared }: Props) {
     setPage(0)
   }
   function toggle(t: Piece) {
+    if (!target)
+      notify(
+        selected.some((i) => i.uid === t.uid) ? '已从组装器移除' : `已加入组装器 · ${targets[field]}`
+      )
     setSelected((items) =>
       items.some((i) => i.uid === t.uid) ? items.filter((i) => i.uid !== t.uid) : [...items, t]
     )
@@ -842,7 +833,8 @@ export function Lexicon({ target, apply, close, shared }: Props) {
       })}
     </div>
   )
-  const composer = (
+  // Only the modal picker needs its own selection and explicit apply action.
+  const composer = target && (
     <Composer
       mix={mix}
       field={field}
@@ -893,18 +885,46 @@ export function Lexicon({ target, apply, close, shared }: Props) {
           <button className={!personalTab ? 'active' : ''} onClick={() => setPersonalTab(false)}>
             公共法典
           </button>
-          <button
-            className={personalTab === 'personal' ? 'active' : ''}
-            onClick={() => setPersonalTab('personal')}
-          >
+          <button className={personalTab ? 'active' : ''} onClick={() => setPersonalTab(true)}>
             我的词库
           </button>
-          <button
-            className={personalTab === 'styles' ? 'active' : ''}
-            onClick={() => setPersonalTab('styles')}
-          >
-            我的画风
-          </button>
+          {!target && (
+            <div className="dict-assembly">
+              <button
+                aria-label="打开组装器"
+                title="打开完整组装器"
+                onClick={() =>
+                  assembly.open(
+                    assembly.mode === 'closed' || assembly.mode === 'quick' ? 'full' : 'closed'
+                  )
+                }
+              >
+                <Layers />
+                <span>组装器</span>
+                <b>{slots.reduce((n, k) => n + mix[k].length, 0)}</b>
+              </button>
+              {!personalTab && (
+                <Select
+                  label="选词目标"
+                  value={field}
+                  options={slots.map((value) => ({
+                    value,
+                    label: value === 'positive_prompt' ? '主体' : targets[value],
+                  }))}
+                  onChange={setField}
+                />
+              )}
+              <button
+                className="dict-pin"
+                aria-label="固定组装器到侧边"
+                aria-pressed={assembly.mode === 'dock'}
+                title={assembly.mode === 'dock' ? '收起侧栏' : '固定到侧边'}
+                onClick={() => assembly.open(assembly.mode === 'dock' ? 'closed' : 'dock')}
+              >
+                {assembly.mode === 'dock' ? <PanelRightClose /> : <PanelRight />}
+              </button>
+            </div>
+          )}
         </div>
         {!personalTab && (
           <div className="dict-search">
@@ -955,11 +975,7 @@ export function Lexicon({ target, apply, close, shared }: Props) {
       </div>
       {personalTab ? (
         <div className="dict-workspace private-layout">
-          {personalTab === 'personal' ? (
-            <PersonalLibrary target={shared ? undefined : target} add={add} apply={apply} />
-          ) : (
-            <StyleLibrary add={add} />
-          )}
+          <PersonalLibrary target={shared ? undefined : target} add={add} apply={apply} />
           {composer}
         </div>
       ) : info ? (
@@ -1126,7 +1142,9 @@ export function Lexicon({ target, apply, close, shared }: Props) {
                           {t.section && <small>{t.section}</small>}
                           {t.work && <small>出自：{t.work}</small>}
                           {t.aliases && <small>别名：{t.aliases}</small>}
-                          <div tabIndex={0} data-prompt-slot={field}>{t.prompt}</div>
+                          <div tabIndex={0} data-prompt-slot={field}>
+                            {t.prompt}
+                          </div>
                           {target && (
                             <button
                               className="link"

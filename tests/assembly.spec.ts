@@ -224,7 +224,8 @@ test('作品详情中选词、翻图收集与嵌套编辑使用同一个悬浮�
     (await full.boundingBox())!.x + 1
   )
   await full.getByTitle('解除侧栏').click()
-  await full.getByTitle('收起组装器').click()
+  await expect(full).not.toBeAttached()
+  await expect(orb).toBeVisible()
   await page.setViewportSize({ width: 360, height: 740 })
   await expect(orb).toBeInViewport({ ratio: 0.99 })
   await shot(page, 'detail-mobile')

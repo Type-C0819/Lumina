@@ -8,7 +8,7 @@ const shot = async (page: Page, name: string) => {
   }
 }
 
-test('查法典：公共配方、个人动作与新保存的画风在同一弹窗混搭并追加到非空三栏', async ({ page }) => {
+test('画风库送组装器，查法典弹窗仅组合公共配方与个人词条，分别追加到工坊', async ({ page }) => {
   const b = (s: string) => btn(page, s),
     box = (s: string) => page.getByLabel(s, { exact: true }),
     picker = page.locator('.dict-picker')
@@ -20,6 +20,11 @@ test('查法典：公共配方、个人动作与新保存的画风在同一弹�
   await page.getByPlaceholder('完整粘贴该画风对应的反向提示词；不会拆分或分析').fill('oversaturated')
   await b('保存画风').click()
   await expect(page.getByText('青绿淡彩', { exact: true })).toBeVisible()
+  await page
+    .locator('.style-card')
+    .filter({ hasText: '青绿淡彩' })
+    .getByTitle('画风与反向词加入组装器')
+    .click()
   await b('生图工坊').click()
   const fields = ['风格正向词', '主体正向词', '反向词']
   const values = ['canvas', 'landscape', 'blurry']
@@ -42,16 +47,23 @@ test('查法典：公共配方、个人动作与新保存的画风在同一弹�
   await expect(page.getByRole('listbox', { name: '分类' })).not.toBeAttached()
   await kind.click()
   await page.getByRole('option', { name: '动作' }).click()
-  await page.locator('.personal-form textarea').first().fill('picking flowers')
+  await expect(page.getByText('默认组装位置')).not.toBeAttached()
+  await expect(page.locator('.personal-form textarea[data-prompt-slot]')).toHaveCount(1)
+  await page.getByLabel('正向提示词', { exact: true }).fill('temporary')
+  await page.getByTitle('清空词条提示词').click()
+  await expect(b('保存到我的词库')).toBeDisabled()
+  await page.getByLabel('正向提示词', { exact: true }).fill('picking flowers')
   await shot(page, 'entry')
   await b('保存到我的词库').click()
   await picker.locator('.personal-item').filter({ hasText: '抬手摘花' }).getByText('加入组合').click()
   await expect(picker.locator('.combo-output')).toContainText('picking flowers')
   await shot(page, 'personal')
-  await b('我的画风').click()
-  await picker.locator('.personal-item').filter({ hasText: '青绿淡彩' }).getByText('加入组合').click()
-  await shot(page, 'styles')
-  await b('分栏填入').click()
+  await expect(b('我的画风')).not.toBeAttached()
+  await b('追加到正面').click()
+  await expect(box(fields[0])).toHaveValue('canvas')
+  await expect(box(fields[2])).toHaveValue('blurry')
+  await b('查法典 · 风格正向词').click()
+  await b('填入当前方案').click()
   await expect(picker).not.toBeAttached()
   await expect(box(fields[0])).toHaveValue('canvas, light green, watercolor')
   await expect(box(fields[1])).toHaveValue(

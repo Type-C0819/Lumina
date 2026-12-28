@@ -331,14 +331,14 @@ export function FloatingComposer({ dictionary }: { dictionary: boolean }) {
     dialY = clamp(y + size / 2 - diam / 2, Math.min(top, h - diam - 8), h - diam - 8)
   const dockW = clamp(fw, 335, Math.min(500, w - 800))
   useEffect(() => {
-    if (!dock || !prefs.enabled) return
+    if (!dock) return
     document.body.classList.add('mix-docked')
     document.body.style.setProperty('--dock', dockW + 'px')
     return () => {
       document.body.classList.remove('mix-docked')
       document.body.style.removeProperty('--dock')
     }
-  }, [dock, dockW, prefs.enabled])
+  }, [dock, dockW])
   useEffect(() => {
     menu(false)
   }, [mode, plan.id])
@@ -521,10 +521,10 @@ export function FloatingComposer({ dictionary }: { dictionary: boolean }) {
     window.addEventListener('keydown', escape, true)
     return () => window.removeEventListener('keydown', escape, true)
   }, [closed, dock, more, open, surface])
-  if (!prefs.enabled) return null
+  if (!prefs.enabled && closed) return null
   return createPortal(
     <>
-      {!dock && !(wide && w < fw + size + 28) && !(quick && w < diam + size + 28) && (
+      {prefs.enabled && !dock && !(wide && w < fw + size + 28) && !(quick && w < diam + size + 28) && (
         <div
           className={`mix-anchor ${left ? 'left' : ''} ${closed ? 'rest' : ''} ${dragging ? 'moving' : ''}`}
           style={ballStyle}
@@ -659,7 +659,7 @@ export function FloatingComposer({ dictionary }: { dictionary: boolean }) {
             {w >= 1150 && (
               <button
                 title={dock ? '解除侧栏' : '固定侧栏'}
-                onClick={() => open(dock ? 'full' : 'dock')}
+                onClick={() => open(dock ? 'closed' : 'dock')}
               >
                 {dock ? <PanelRightClose /> : <PanelRight />}
               </button>
