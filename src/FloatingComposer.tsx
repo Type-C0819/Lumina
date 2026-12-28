@@ -509,7 +509,7 @@ export function FloatingComposer({ dictionary }: { dictionary: boolean }) {
   useEffect(() => {
     if (closed || dock) return
     function escape(e: KeyboardEvent) {
-      if (e.key !== 'Escape' || e.isComposing) return
+      if (e.key !== 'Escape' || e.isComposing || document.querySelector('.prompt-menu')) return
       if (e.target instanceof Element && e.target.matches('[role="combobox"][aria-expanded="true"]'))
         return
       if (document.querySelector('dialog[open]:last-of-type') !== (surface?.dialog ?? null)) return
@@ -719,6 +719,7 @@ export function FloatingComposer({ dictionary }: { dictionary: boolean }) {
                   </div>
                   {text ? (
                     <textarea
+                      data-prompt-slot={k}
                       aria-label={`组装${titles[k]}`}
                       value={renderSlot(mix[k], nai)}
                       rows={k === 'positive_prompt' ? 5 : 3}

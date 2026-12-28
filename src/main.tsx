@@ -61,6 +61,7 @@ import { Spotlight, Styles, Wall } from './Exhibit'
 import { Editor, type Draft } from './Editor'
 import { Viewer } from './Viewer'
 import { Generator, StylePresetForm, type StudioDraft } from './Generator'
+import { PromptMenu } from './PromptMenu'
 import { FloatingComposer } from './FloatingComposer'
 import { AssemblyProvider, merged, Collect, type Prompts } from './assembly'
 import { DictionaryProvider, Lexicon } from './Lexicon'
@@ -785,8 +786,8 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
                       {style && selectedStyle && (
                         <div className="style-intro">
                           <div className="spread"><b>风格正向提示词</b><CopyButton text={selectedStyle.prompt} title="复制风格提示词" /></div>
-                          <p>{selectedStyle.prompt}</p>
-                          {selectedStyle.negative_prompt && <><div className="spread"><b>绑定的完整反向提示词</b><CopyButton text={selectedStyle.negative_prompt} title="复制画风反向提示词" /></div><p className="style-negative">{selectedStyle.negative_prompt}</p></>}
+                          <p data-prompt-slot="style_prompt">{selectedStyle.prompt}</p>
+                          {selectedStyle.negative_prompt && <><div className="spread"><b>绑定的完整反向提示词</b><CopyButton text={selectedStyle.negative_prompt} title="复制画风反向提示词" /></div><p data-prompt-slot="negative_prompt" className="style-negative">{selectedStyle.negative_prompt}</p></>}
                           <Collect fields={{style_prompt:selectedStyle.prompt,negative_prompt:selectedStyle.negative_prompt}} label="加入组装器"/>
                           <button className="primary" onClick={() => drawFrom({ style_name: selectedStyle.name, style_prompt: selectedStyle.prompt, negative_prompt: selectedStyle.negative_prompt || '' })}><WandSparkles />使用此画风生图</button>
                           {selectedStyle.id && <button className="soft" onClick={() => setStyleEditor({ style: selectedStyle })}><Plus />编辑画风预设</button>}
@@ -1026,6 +1027,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
               />
             )}
           </div>
+          <PromptMenu />
           {snapshot.revision !== '' && <FloatingComposer dictionary={page === 3} />}
         </MotionConfig>
       </DictionaryProvider></AssemblyProvider>

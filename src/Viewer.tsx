@@ -369,7 +369,7 @@ export function Viewer({
                 </span>
               </div>
               {!j && w.style_name && <b>{w.style_name}</b>}
-              <p>{val || '暂未填写'}</p>
+              <p data-prompt-slot={val ? slots[j] : undefined}>{val || '暂未填写'}</p>
             </section>
           ))}
           <div className="prompt-actions">

@@ -255,6 +255,7 @@ function PersonalLibrary({
               <textarea
                 rows={3}
                 maxLength={30000}
+                data-prompt-slot={draft.slot || 'positive_prompt'}
                 value={draft.positive_prompt}
                 onChange={(e) => setDraft({ ...draft, positive_prompt: e.target.value })}
               />
@@ -264,6 +265,7 @@ function PersonalLibrary({
               <textarea
                 rows={3}
                 maxLength={30000}
+                data-prompt-slot="negative_prompt"
                 value={draft.negative_prompt}
                 onChange={(e) => setDraft({ ...draft, negative_prompt: e.target.value })}
               />
@@ -318,8 +320,8 @@ function PersonalLibrary({
                   </button>
                 </span>
               </div>
-              {item.positive_prompt && <p>{item.positive_prompt}</p>}
-              {item.negative_prompt && <p className="personal-negative">负面：{item.negative_prompt}</p>}
+              {item.positive_prompt && <p data-prompt-slot={item.slot || 'positive_prompt'}>{item.positive_prompt}</p>}
+              {item.negative_prompt && <p className="personal-negative">负面：<span data-prompt-slot="negative_prompt">{item.negative_prompt}</span></p>}
               {item.notes && <small>{item.notes}</small>}
               <div className="personal-insert">
                 <button className="soft" onClick={() => add(contents(item), item.name)}>
@@ -620,7 +622,7 @@ function Composer({
           {nai ? '画师加 artist:，常规标签下划线转空格' : '保留原始标签、配方权重与换行'}
         </small>
         {value && (
-          <div className="combo-output" tabIndex={0}>
+          <div className="combo-output" data-prompt-slot={field} tabIndex={0}>
             {value}
           </div>
         )}
@@ -1124,7 +1126,7 @@ export function Lexicon({ target, apply, close, shared }: Props) {
                           {t.section && <small>{t.section}</small>}
                           {t.work && <small>出自：{t.work}</small>}
                           {t.aliases && <small>别名：{t.aliases}</small>}
-                          <div tabIndex={0}>{t.prompt}</div>
+                          <div tabIndex={0} data-prompt-slot={field}>{t.prompt}</div>
                           {target && (
                             <button
                               className="link"

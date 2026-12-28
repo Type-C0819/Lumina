@@ -99,7 +99,7 @@ export function Compare({ works, close }: { works: Work[]; close: () => void }) 
                         </h3>
                         <CopyButton text={w[k]} title={'复制' + label} />
                       </div>
-                      <p>{w[k] || '暂未填写'}</p>
+                      <p data-prompt-slot={w[k] && k.endsWith('prompt') ? k : undefined}>{w[k] || '暂未填写'}</p>
                     </section>
                   ))}
                 </div>

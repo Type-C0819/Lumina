@@ -1,5 +1,5 @@
 import { Select } from './Select'
-import { merged, Collect, type Prompts } from './assembly'
+import { merged, Collect, type Slot, type Prompts } from './assembly'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import './studio.css'
 import {
@@ -153,6 +153,7 @@ export function StylePresetForm({
             required
             rows={5}
             maxLength={30000}
+            data-prompt-slot="style_prompt"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="完整粘贴画风正向提示词"
@@ -163,6 +164,7 @@ export function StylePresetForm({
           <textarea
             rows={5}
             maxLength={30000}
+            data-prompt-slot="negative_prompt"
             value={negative}
             onChange={(e) => setNegative(e.target.value)}
             placeholder="完整粘贴该画风对应的反向提示词；不会拆分或分析"
@@ -677,6 +679,7 @@ export function Generator({
           </div>
           <div className="studio-prompt-stack">
             <PromptArea
+              slot="style_prompt"
               label="风格正向词"
               caption={styleName || '画面质感、艺术家与渲染方式'}
               value={stylePrompt}
@@ -696,6 +699,7 @@ export function Generator({
               accent="lavender"
             />
             <PromptArea
+              slot="positive_prompt"
               label="主体正向词"
               caption="角色细节、姿势、动作、场景与构图"
               value={positive}
@@ -705,6 +709,7 @@ export function Generator({
               accent="peach"
             />
             <PromptArea
+              slot="negative_prompt"
               label="反向词"
               caption="不希望出现在画面里的内容"
               value={negative}
@@ -1278,6 +1283,7 @@ function SearchPicker({
 }
 
 function PromptArea({
+  slot,
   label,
   caption,
   value,
@@ -1296,6 +1302,7 @@ function PromptArea({
   placeholder?: string
   onBlur?: () => void
   restore?: () => void
+  slot: Slot
   accent: 'lavender' | 'peach' | 'rose'
 }) {
   const { notify } = useGallery()
@@ -1325,6 +1332,7 @@ function PromptArea({
         </span>
       </div>
       <textarea
+        data-prompt-slot={slot}
         value={value}
         aria-label={label}
         maxLength={30000}

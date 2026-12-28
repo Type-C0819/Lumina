@@ -290,7 +290,7 @@ export function GenerationHistory({
                           fields={{ [key]: current.fields[key] }}
                         />
                       </b>
-                      <p>{current.fields[key]}</p>
+                      <p data-prompt-slot={key}>{current.fields[key]}</p>
                       <CopyButton title={`复制${name}提示词`} text={current.fields[key]} />
                     </div>
                   )

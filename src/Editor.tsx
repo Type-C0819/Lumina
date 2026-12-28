@@ -660,6 +660,7 @@ export function Editor({
                   </span>
                 </div>
                 <textarea
+                  data-prompt-slot={key}
                   id={key}
                   maxLength={30000}
                   rows={key === 'positive_prompt' ? 4 : 3}

@@ -138,9 +138,9 @@ function useWorkspace(send: (fields: Prompts) => boolean) {
     savePlans((ps) => ps.map((p) => (p.id === plan.id ? { ...p, mix } : p)))
     tick((v) => v + 1)
   }
-  function add(fields: Prompts, title?: string) {
+  function add(fields: Prompts, title?: string, message?: string) {
     setMix(collect(plan.mix, fields, title))
-    notify(`已加入「${plan.name}」`)
+    notify(message ?? `已加入「${plan.name}」`)
   }
   function open(next: typeof mode) {
     setMode(next)
