@@ -18,7 +18,7 @@ test('提交响应丢失时只查本机状态，刷新工坊能取回同一批�
   }))
   await page.goto('/')
   await page.getByRole('button', { name: '生图工坊', exact: true }).click()
-  await page.getByLabel('主体正向词').fill('sunrise')
+  await page.getByLabel('主体正向词', {exact:true}).fill('sunrise')
   await page.getByRole('button', { name: '开始生成候选图' }).click()
   await expect(page.locator('.studio-preview-empty')).toContainText('已收到 123 字节')
   await expect(page.locator('.studio-generate')).toBeDisabled()
@@ -41,7 +41,7 @@ test('已中断的任务保留错误，取消二次付费确认不会提交', as
   await page.goto('/')
   await page.getByRole('button', { name: '生图工坊', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('已收到 512 字节')
-  await page.getByLabel('主体正向词').fill('sunrise')
+  await page.getByLabel('主体正向词', {exact:true}).fill('sunrise')
   const dialog = page.waitForEvent('dialog')
   const click = page.getByRole('button', { name: '开始生成候选图' }).click()
   const confirm = await dialog
@@ -67,7 +67,7 @@ test('生图工坊、我的词库与联动角色出现', async ({ page }) => {
   await page.getByRole('button', { name: '生图工坊', exact: true }).click()
   await expect(page.getByRole('heading', { name: '生图工坊', exact: true })).toBeVisible()
   await expect(page.locator('.studio-picker-trigger').nth(1)).toContainText('选择角色')
-  await expect(page.locator('.generator-page select')).toHaveCount(0)
+  await expect(page.locator('.studio-prompt-tools select')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '开始生成候选图' })).toBeVisible()
 })
 
@@ -97,8 +97,8 @@ test('画风预设同时编辑正向词与绑定反向词', async ({ page }) => 
   const labels = await sameNameStyles.allTextContents()
   expect(labels[0]).not.toBe(labels[1])
   await sameNameStyles.filter({ hasText: 'low quality, blurr' }).click()
-  await expect(page.getByLabel('风格正向词')).toHaveValue('watercolor, soft light')
-  await expect(page.getByLabel('反向词')).toHaveValue('low quality, blurry')
+  await expect(page.getByLabel('风格正向词', {exact:true})).toHaveValue('watercolor, soft light')
+  await expect(page.getByLabel('反向词', {exact:true})).toHaveValue('low quality, blurry')
 })
 
 test('设置页展示可复制的本机 MCP stdio 配置', async ({ page }) => {
@@ -114,7 +114,7 @@ test('设置页展示可复制的本机 MCP stdio 配置', async ({ page }) => {
 test('生图工坊使用可搜索的画风选择器，重复组合不会堆成原生下拉长列表', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: '生图工坊', exact: true }).click()
-  await expect(page.locator('.generator-page select')).toHaveCount(0)
+  await expect(page.locator('.studio-prompt-tools select')).toHaveCount(0)
   await expect(page.locator('.studio-service-chip')).toContainText('连接图片服务')
   const style = page.locator('.studio-picker-trigger').first()
   await style.click()
@@ -141,7 +141,7 @@ test('Langbai NovelAI API Key 可保存且不会回传到页面配置', async ({
 
 
 
-test('工坊采用提示词、产物预览、生成设置三栏，候选图可放大且服务配置更宽', async ({ page }) => {
+test('工坊采用创作与预览双栏，候选图可放大且服务配置更宽', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 960 })
   await page.route('**/local/generator/config', (route) => route.fulfill({ json: {
     base_url: 'https://images.example/v1', model: 'mock-diffusion', protocol: 'openai',
@@ -166,11 +166,11 @@ test('工坊采用提示词、产物预览、生成设置三栏，候选图可�
     return { x, y, width }
   })))
   expect(positions[0].x).toBeLessThan(positions[1].x)
-  expect(positions[1].x).toBeLessThan(positions[2].x)
+  expect(positions[2].x).toBeLessThan(positions[1].x)
   expect(Math.abs(positions[0].y - positions[1].y)).toBeLessThan(8)
   expect(positions[1].width).toBeGreaterThan(400)
 
-  await page.getByLabel('主体正向词').fill('portrait, soft evening light')
+  await page.getByLabel('主体正向词', {exact:true}).fill('portrait, soft evening light')
   await page.getByRole('button', { name: '开始生成候选图' }).click()
   await expect(page.getByRole('button', { name: '放大查看候选图 1' })).toBeVisible()
   await page.getByRole('button', { name: '放大查看候选图 1' }).click()
@@ -185,5 +185,5 @@ test('工坊采用提示词、产物预览、生成设置三栏，候选图可�
   const configPanel = page.locator('.studio-config-backdrop .panel')
   await expect(configPanel).toBeVisible()
   expect(await configPanel.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(700)
-  expect(await page.locator('.studio-config-fields > label').first().evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(13)
+  expect(await page.locator('.svc-label label').first().evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(13)
 })

@@ -326,6 +326,21 @@ class PersonalAssetsTest(unittest.TestCase):
             self.assertEqual(client.get(url, headers=UI).json()["items"], [])
             self.assertEqual(self.store.file(saved).read_bytes(), raw)
 
+    def test_next_batch_keeps_history_and_rejects_stale_or_missing_previous(self):
+        path = '/local/generator/generate'
+        def submit(pid=''):
+            return self.client.post(path, headers=UI, json={'positive_prompt': 'sky', 'previous_preview': pid})
+        def fake(*a, **kw):
+            return {'images': [{'raw': png()}], 'metadata': {'positive_prompt': 'sky'}}
+        with patch('gallery.generator.generate', side_effect=fake) as send:
+            first = submit().json()
+            second = submit(first['preview_id']).json()
+            self.assertEqual(len(history.recent(self.store)), 2)
+            self.assertEqual(submit(first['preview_id']).status_code, 409)
+            history.remove(self.store, second['previews'][0]['history_id'])
+            self.assertEqual(submit(second['preview_id']).status_code, 409)
+            self.assertEqual(send.call_count, 2)
+
     def test_history_archive_marks_open_preview_after_reload(self):
         preview = {"images": [{"raw": png(), "seed": 11}], "metadata": {"positive_prompt": "cloud"}}
         with patch("gallery.generator.generate", return_value=preview):

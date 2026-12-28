@@ -78,6 +78,7 @@ class GeneratorSaveInput(BaseModel):
 
 
 class GeneratorInput(BaseModel):
+    previous_preview: str = Field("", max_length=64)
     profile_id: str = Field('', max_length=64)
     model: str = Field("", max_length=256)
     style_name: str = Field("", max_length=120)
@@ -308,8 +309,21 @@ def create_app(path=None, default_demo="auto"):
         # initiating page disconnects before the upstream response arrives.
         with pending_lock:
             expire_studio()
-            if studio.get("state") in ("running", "ready"):
-                raise HTTPException(409, "已有生图任务或未处理的候选图，未重复提交")
+            if studio.get("state") == "running":
+                raise HTTPException(409, "已有生图任务，未重复提交")
+            # Only replace the exact batch the user saw. A stale tab cannot
+            # consume another tab's new batch or replay a paid submission.
+            if studio.get("state") == "ready":
+                if data.previous_preview != studio["preview_id"] or preview_hidden():
+                    raise HTTPException(409, "候选图已变化，请重新查看，未重复提交")
+                for i, item in enumerate(studio["images"]):
+                    if i not in studio["saved"]:
+                        try:
+                            history.file(db, item.get("history_id") or "")
+                        except HTTPException:
+                            raise HTTPException(409, "上批图片尚未存入历史，请先保存或手动结束预览") from None
+            elif data.previous_preview:
+                raise HTTPException(409, "上批预览已结束，请确认后重新生成")
             studio.clear()
             studio.update(state="running", created=time.monotonic(), received=None)
         try:
@@ -410,8 +424,8 @@ def create_app(path=None, default_demo="auto"):
 
     @app.delete("/local/generator/history/{key}")
     def remove_history_item(key: str):
-        history.remove(db, key)
         with pending_lock:
+            history.remove(db, key)
             for image in studio.get("images", []):
                 if image.get("history_id") == key:
                     image.pop("history_id")

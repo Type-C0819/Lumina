@@ -132,7 +132,7 @@ function App() {
     }
   }, [snapshot.revision, offline, refresh])
   // A mode change must also drop stale viewers, prompt baskets, previews and search results.
-  return <Gallery key={String(snapshot.work_mode)} {...{ snapshot, page, setPage, refresh, toggleMode, offline }} />
+  return <Gallery key={snapshot.path+String(snapshot.work_mode)} {...{ snapshot, page, setPage, refresh, toggleMode, offline }} />
 }
 
 function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
@@ -146,7 +146,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
   const [confirmExit, setConfirmExit] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [style, setStyle] = useState('')
-  const [generationDraft, setGenerationDraft] = useState<Partial<Fields>>({})
+  const [generationDraft,setGenerationDraft]=usePref<Partial<Fields>>(`studio:${snapshot.path}:${snapshot.work_mode}`,{})
   const [styleEditor, setStyleEditor] = useState<{ style?: Style } | null>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState(emptyFilter)
@@ -303,7 +303,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
     setAlbum(null)
     reset()
     setStyle('')
-    setGenerationDraft(fields)
+    setGenerationDraft(d=>({...d,...fields,positive_prompt:fields.positive_prompt||d.positive_prompt}))
     setPage(4)
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
@@ -591,7 +591,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
                       }}
                     />
                   ) : page === 4 ? (
-                    <Generator snapshot={snapshot} draft={generationDraft} goGallery={() => go(0)} edit={edit} />
+                    <Generator snapshot={snapshot} draft={generationDraft} setDraft={setGenerationDraft} edit={edit} />
                   ) : (
                     <>
                       {hero && (

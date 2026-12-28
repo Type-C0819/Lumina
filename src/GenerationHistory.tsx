@@ -1,5 +1,15 @@
-import { useEffect, useState } from 'react'
-import { Check, History, ImagePlus, LoaderCircle, RotateCcw, Trash2, ZoomIn } from 'lucide-react'
+import { useEffect, useState, useRef } from 'react'
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  History,
+  ImagePlus,
+  LoaderCircle,
+  RotateCcw,
+  Trash2,
+  ZoomIn,
+} from 'lucide-react'
 import {
   api,
   Close,
@@ -41,6 +51,7 @@ const stamp = (date: string) =>
   })
 
 export function GenerationHistory({
+  initial,
   previewId,
   close,
   edit,
@@ -48,10 +59,11 @@ export function GenerationHistory({
   removed,
   archived,
 }: {
+  initial?: string
   previewId: string
   close: () => void
   edit: (draft: Draft) => void
-  reuse: (fields: Partial<Fields>) => void
+  reuse: (fields: Partial<Fields>, params?: boolean) => void
   removed: (id: string) => void
   archived: (id: string) => void
 }) {
@@ -59,7 +71,7 @@ export function GenerationHistory({
   const [result, setResult] = useState<Result>()
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>()
-  const [selected, select] = useState('')
+  const [selected, select] = useState(initial || '')
   const [zoom, setZoom] = useState(false)
   const [removeId, askRemove] = useState('')
   const [revision, reload] = useState(0)
@@ -235,6 +247,9 @@ export function GenerationHistory({
                 <RotateCcw />
                 带回提示词
               </button>
+              <button className="subtle" onClick={() => reuse(current.fields, true)}>
+                复用参数
+              </button>
               {current.work_id ? (
                 <span className="history-saved">
                   <Check />
@@ -249,7 +264,11 @@ export function GenerationHistory({
             </div>
             <div className="history-info">
               <small>
-                {[current.fields.model, current.fields.seed && `Seed ${current.fields.seed}`]
+                {[
+                  current.fields.model,
+                  current.fields.seed && `Seed ${current.fields.seed}`,
+                  current.fields.params,
+                ]
                   .filter(Boolean)
                   .join(' · ')}
               </small>
@@ -290,5 +309,88 @@ export function GenerationHistory({
         </Modal>
       )}
     </Modal>
+  )
+}
+
+export function HistoryStrip({ revision, open }: { revision: string; open: (id: string) => void }) {
+  const { snapshot } = useGallery()
+  const [items, load] = useState<Candidate[]>([]),
+    [failed, fail] = useState(false),
+    [filter, choose] = useState('all')
+  const rail = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let live = true
+    api<Result>('generator/history')
+      .then((data) => {
+        if (live) {
+          load(data.items)
+          fail(false)
+        }
+      })
+      .catch(() => {
+        if (live) fail(true)
+      })
+    return () => {
+      live = false
+    }
+  }, [revision, snapshot.revision])
+  useEffect(() => {
+    rail.current?.scrollTo(0, 0)
+  }, [revision, filter])
+  const visible = items.filter((x) => filter === 'all' || !!x.work_id === (filter === 'saved'))
+  const move = (n: number) =>
+    rail.current?.scrollBy({ left: n * (rail.current.clientWidth * 0.8), behavior: 'smooth' })
+  return (
+    <section className="reel">
+      <div>
+        <button aria-label="生图历史" onClick={() => open('')}>
+          <History />
+          生图历史 <small>{visible.length} 张</small>
+        </button>
+        <select aria-label="筛选生图历史" value={filter} onChange={(e) => choose(e.target.value)}>
+          <option value="all">全部记录</option>
+          <option value="saved">已入画廊</option>
+          <option value="pending">未入画廊</option>
+        </select>
+        <span>滚轮横向浏览</span>
+        <button title="向左浏览历史" onClick={() => move(-1)}>
+          <ChevronLeft />
+        </button>
+        <button title="向右浏览历史" onClick={() => move(1)}>
+          <ChevronRight />
+        </button>
+      </div>
+      <div
+        className="filmstrip"
+        ref={rail}
+        onWheel={(e) => {
+          const el = e.currentTarget
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY
+        }}
+      >
+        {visible.map((item) => (
+          <button key={item.id} title={stamp(item.created_at)} onClick={() => open(item.id)}>
+            <img loading="lazy" src={`/local/image/generator-history/${item.id}/thumb`} alt="" />
+            {item.work_id && <Check />}
+            {new Date(item.created_at).toLocaleString('zh-CN', {
+              month: 'numeric',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+            })}
+          </button>
+        ))}
+        {!visible.length && (
+          <p>
+            {failed
+              ? '历史暂时无法读取，点击标题重试'
+              : filter === 'all'
+                ? '最近 100 张候选图将自动保留在这里'
+                : '没有符合条件的记录'}
+          </p>
+        )}
+      </div>
+    </section>
   )
 }
