@@ -1,0 +1,114 @@
+# Lumina · 私人 AI 画廊
+
+Lumina 把 AI 作品的原图、提示词和生成参数保存在一起。想复用一幅图的画风时，可以从作品详情取回风格词和反向词，换一个主体重新生成，再把两次的结果并排对比。
+
+**整理作品和查词都可离线完成。** 只有在你主动连接图片服务、请求模型列表或生成图片时，才需要访问相应服务。多人协作指的是共同开发代码，每个人的图库仍留在自己的电脑上。
+
+[使用指南](docs/使用指南.md) · [从源码运行](#从源码运行) · [离线词典](lexicon/README.md) · [MCP 接入](MCP接入.md) · [机器人接口](机器人接入.md)
+
+![Lumina 画廊首页，展示精选作品和内置示例](preview/gallery.jpg)
+
+## 可以做什么
+
+| 场景 | 操作 |
+| --- | --- |
+| 整理作品 | 拖入或粘贴图片，读取常见 WebUI、ComfyUI、NovelAI 元数据。按角色收纳，不用把标题改成相同的名字。 |
+| 找回画风 | 按标题、标签、模型、Seed 或提示词搜索。将风格正向词和反向词成对保存，避免复用时漏掉一段。 |
+| 比较效果 | 选两张图并排查看，或拖动分界线对比画面，同时核对提示词和生成参数。 |
+| 管理提示词 | 在公共法典检索、收藏、组合配方，在「我的词库」中维护自己的角色、姿势和场景等词条。 |
+| 生成图片 | 在「生图工坊」连接兼容的图片服务，生成候选图，勾选后点击「保存选中」。上游服务可能计费。 |
+
+| [按角色收纳](preview/character.jpg) | [对照两幅作品](preview/compare.jpg) |
+| :---: | :---: |
+| ![角色组里的独立作品](preview/character.jpg) | ![画面对比及参数](preview/compare.jpg) |
+
+## 使用 Windows 版
+
+如果拿到的是 `Lumina-朋友版.zip`，将它完整解压到可写目录，双击 `Lumina.exe`。无需安装 Python 或 Node.js。关闭浏览器不会停止服务，退出时请右键系统托盘图标，选择「退出画廊服务」。
+
+首次打开是空图库。想先试用，可在「设置 → 画廊偏好 → 内置示例」中选择「始终显示」，查看 24 幅示例。具体操作见[随包说明](友享版说明.txt)和[使用指南](docs/使用指南.md)。
+
+**GitHub 的源码 ZIP 不含 EXE。** 如果下载的是源码，按下面的步骤启动。
+
+## 从源码运行
+
+开发环境：Python 3.12、Node.js 24 和 npm。接受仓库邀请后，在 Windows PowerShell 中使用有访问权限的 GitHub 账号克隆项目：
+
+```powershell
+git clone https://github.com/Type-C0819/Lumina.git
+cd Lumina
+```
+
+在项目根目录安装依赖、构建前端并启动画廊：
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+npm.cmd ci
+npm.cmd run build
+.\.venv\Scripts\python.exe start.py
+```
+
+浏览器会打开 `http://127.0.0.1:39217/`。看到画廊和示例图即表示启动成功。不要直接打开 `dist/index.html`。再次运行可双击 `启动画廊.bat`，在终端按 `Ctrl+C` 退出。启动前请先退出同端口的旧版托盘服务。
+
+### 修改前端与后端
+
+保留 Python 服务，在第二个终端执行 `npm.cmd run dev`，打开 Vite 打印的地址。前端修改会热更新；修改 Python 文件后需重启后端。直接使用 `39217` 端口查看前端改动时，先重新执行 `npm.cmd run build`。
+
+- [src/](src/)：React、TypeScript 和样式；[public/](public/)：字体、图标等静态资源。
+- [gallery/](gallery/)：FastAPI 接口、图片解析、SQLite 存储、词典和生图服务；[start.py](start.py) 是启动入口。
+- [tests/](tests/)：Python 单元测试和 Playwright 浏览器测试；[examples/](examples/)：客户端示例。
+
+### 离线词典
+
+源码仓库包含 **361,138 条离线词条**：18,961 条 Grimoire 配方（部分含成人内容），以及 342,177 条 Danbooru 中文标签，涵盖角色、画师、作品和通用标签。第一次打开「提示词典」或通过 MCP 查词时，程序会从两份压缩快照自动建立本地索引，无需下载数据库或配置个人目录。
+
+已有的 `lexicon/catalog.sqlite3` 会优先于仓库快照。中文标签的原始来源和再分发许可尚未确认，请勿将其转发到仓库之外。更新方法和来源说明见[离线词典](lexicon/README.md)。
+
+### 本机配置和隐私
+
+| 环境变量 | 默认值与用途 |
+| --- | --- |
+| `LUMINA_DATA` | `data/`，保存个人原图、缩略图、图库数据库和服务配置。开发时建议设为 `.work/dev-data`，与日常图库隔离。 |
+| `LUMINA_PORT` | `39217`，只监听 `127.0.0.1`。修改端口后，热更新模式还要同步调整 [Vite 代理](vite.config.ts)。 |
+| `LUMINA_LEXICON` | `lexicon/`，指定本机词典索引和缓存目录，与个人图库分开。 |
+
+可在启动前设置 `$env:LUMINA_DATA = '.work/dev-data'`，再运行 `.\.venv\Scripts\python.exe start.py --no-browser`，只启动后端服务，不自动打开网页。
+
+- **备份**：在「设置 → 数据备份」导出个人作品、我的词条和画风预设。ZIP 未加密，不含回收站、示例和接口密钥。不要把 `data/`、备份、真实密钥或私人截图提交到仓库。
+- **生图**：生成请求会把提示词和参数发给你配置的服务。Windows 版使用当前用户的 DPAPI 保护图片服务密钥；非 Windows 源码环境仅用 Base64 编码，不是加密。
+- **集成**：[MCP](MCP接入.md) 使用本机 stdio，生成成功后直接归档；[机器人 HTTP 接口](机器人接入.md) 默认关闭，启用后可用 [Python 示例](examples/lumina_client.py) 上传和查询作品。不要将服务端口暴露到公网。
+
+## 测试与协作
+
+下面的命令沿用前面的虚拟环境。界面测试需要本机安装 Google Chrome，并使用已构建的 `dist/`。每组单独启动，使用 `39219` 端口和 `.work/` 下的临时图库。
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover tests -v
+$env:Path = "$PWD\.venv\Scripts;$env:Path"
+npm.cmd run test:ui -- gallery.spec
+npm.cmd run test:ui -- titles.spec
+npm.cmd run test:ui -- generator.spec
+npm.cmd run test:ui -- lexicon.spec
+```
+
+每项改动从最新的 `main` 新建一个分支，例如 `git switch -c feat/gallery-filter`。提交前运行前端构建和相关测试，用 `git diff --cached --stat` 检查暂存文件。Pull Request 请写清改动目的、复现或验证步骤；界面变更请使用示例图库截图。更新前端依赖时一并提交 `package-lock.json`。
+
+## 打包 Windows 版
+
+在 Windows 上创建好虚拟环境并执行过 `npm.cmd ci` 后运行：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-windows.txt
+.\package_windows.ps1 -Python .\.venv\Scripts\python.exe
+```
+
+默认只打包 Grimoire 配方。为团队内部测试打包完整词典时，在脚本命令末尾加上 `-IncludeDanbooru`。
+
+脚本会构建前端，从指定的词典快照重建发布索引，生成 `发布\Lumina.exe` 和根目录的 `Lumina-朋友版.zip`。默认不读取开发者的图库或已有词典数据库。只分发生成的 ZIP，不要打包整个工作目录。发布文件适合放在 GitHub Releases，不随源码提交。
+
+## 素材与许可
+
+- 示例图来自标注为 CC0 的 `mirav/anime-synthetics`，逐图来源见 [samples/CREDITS.md](samples/CREDITS.md)。配套提示词是演示用描述，并非原始生成参数。
+- 字体许可：[Manrope](public/fonts/Manrope-OFL.txt)、[Noto Serif SC](public/fonts/SerifSC-OFL.txt)。
+- [Grimoire 的 MIT 许可](lexicon/LICENSE.grimoire) 仅适用于对应词典内容，不代表 Lumina 源码或其他数据的许可。项目源码尚未指定许可证。

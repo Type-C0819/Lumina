@@ -1,0 +1,47 @@
+# Dependencies and build output
+node_modules/
+.venv/
+/dist/
+*.tsbuildinfo
+
+# Local work, caches and test output
+.work/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+*.log
+test-results/
+playwright-report/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Personal gallery, including files under a custom LUMINA_DATA path
+data/
+gallery.sqlite3*
+originals/
+thumbnails/
+
+# Share the two prompt snapshots with invited collaborators in the private repository.
+/lexicon/*
+!/lexicon/LICENSE.grimoire
+!/lexicon/README.md
+!/lexicon/grimoire.jsonl.gz
+!/lexicon/danbooru.jsonl.gz
+catalog.sqlite3*
+**/.cache/*.sqlite3*
+
+# Windows releases and exported gallery backups (Lumina-YYYY-MM-DD.zip)
+/发布/
+/Lumina.exe
+/Lumina-*.exe
+Lumina-*.zip
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini

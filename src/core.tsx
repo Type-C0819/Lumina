@@ -1,0 +1,322 @@
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Check, Copy, Heart, X } from 'lucide-react'
+import { motion } from 'motion/react'
+
+export const blank = {
+  title: '',
+  character_name: '',
+  style_name: '',
+  style_prompt: '',
+  positive_prompt: '',
+  negative_prompt: '',
+  tags: [] as string[],
+  model: '',
+  seed: '',
+  params: '',
+  notes: '',
+  favorite: false,
+  featured: false,
+  focus: 50,
+}
+export type Fields = typeof blank
+export type Work = Fields & {
+  id: string
+  width: number
+  height: number
+  size: number
+  ext: string
+  created_at: string
+  deleted_at?: string
+  display_ratio?: number
+  source: 'demo' | 'bot' | 'local' | 'generated'
+  original_name: string
+  colors: string[]
+  rank?: number
+}
+export type Style = { id?: string; name: string; prompt: string; negative_prompt?: string; works: Work[] }
+export const styleKey = (s: Pick<Style, 'prompt' | 'negative_prompt'>) => `${s.prompt.trim()}\u0000${(s.negative_prompt || '').trim()}`
+export type Snapshot = {
+  works: Work[]
+  demo: 'auto' | 'show' | 'hide'
+  revision: string
+  bot: boolean
+  path: string
+  styles?: Style[]
+}
+export type Notice = (message: string, undo?: () => void) => void
+export const image = (w: Work, kind = 'thumb') => `/local/image/${w.id}/${kind}`
+export const bytes = (n: number) =>
+  n < 1024
+    ? n + ' B'
+    : n < 1024 ** 2
+      ? `${(n / 1024).toFixed(1)} KB`
+      : n < 1024 ** 3
+        ? `${(n / 1024 ** 2).toFixed(1)} MB`
+        : `${(n / 1024 ** 3).toFixed(2)} GB`
+export const date = (s: string) =>
+  new Date(s)
+    .toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
+    .replaceAll('/', '.')
+// Matching happens on entry, not at render time: filtering or adding another
+// character must never silently regroup previously saved works.
+export const characterOf = (w: Work) => (w.source === 'demo' ? '' : w.character_name?.trim() || '')
+export function groupCharacters(works: Work[]) {
+  const groups = new Map<string, Work[]>()
+  const cards: Work[][] = []
+  for (const w of works) {
+    const character = characterOf(w)
+    const existing = character && groups.get(character)
+    if (existing) existing.push(w)
+    else {
+      const card = [w]
+      if (character) groups.set(character, card)
+      cards.push(card)
+    }
+  }
+  return cards
+}
+export function variantLabel(w: Work) {
+  return (
+    w.style_name ||
+    w.style_prompt
+      .split(/[，,;；\n]/, 1)[0]
+      .trim()
+      .slice(0, 60) ||
+    w.original_name
+  )
+}
+export function groupStyles(works: Work[]) {
+  const groups = new Map<string, Style>()
+  for (const w of works) {
+    const prompt = w.style_prompt.trim()
+    const negative_prompt = w.negative_prompt.trim()
+    if (!prompt) continue
+    const key = styleKey({ prompt, negative_prompt })
+    if (!groups.has(key)) groups.set(key, { name: w.style_name || w.title, prompt, negative_prompt, works: [] })
+    const group = groups.get(key)!
+    if ((!group.name || group.name === group.works[0]?.title) && w.style_name) group.name = w.style_name
+    group.works.push(w)
+  }
+  return [...groups.values()]
+}
+export const tagList = (s: string) => [
+  ...new Set(
+    s
+      .split(/[,，、\n]+/)
+      .map((t) => t.trim())
+      .filter(Boolean)
+  ),
+]
+export function form(file: File, values?: Fields) {
+  const fd = new FormData()
+  fd.append('file', file)
+  if (values)
+    for (const [k, v] of Object.entries(values))
+      fd.append(k, Array.isArray(v) ? JSON.stringify(v) : String(v))
+  return fd
+}
+export async function request(path: string, data?: unknown, method?: 'GET' | 'POST' | 'PUT' | 'DELETE') {
+  const isForm = data instanceof FormData
+  let res: Response
+  try {
+    res = await fetch('/local/' + path, {
+      headers: {
+        'X-Lumina': 'gallery',
+        ...(!isForm && data !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      method: method || (data === undefined ? 'GET' : 'POST'),
+      body: isForm ? data : JSON.stringify(data),
+    })
+  } catch {
+    throw Error('无法连接画廊服务，请确认启动窗口仍在运行')
+  }
+  if (!res.ok) {
+    const e = await res.json().catch(() => ({}))
+    throw Error(typeof e.detail === 'string' ? e.detail : '操作失败，请检查输入或磁盘空间')
+  }
+  return res
+}
+export async function api<T = unknown>(path: string, data?: unknown, method?: 'GET' | 'POST' | 'PUT' | 'DELETE'): Promise<T> {
+  return (await request(path, data, method)).json()
+}
+export async function backup(ids?: string[]) {
+  const { ticket } = await api<{ ticket: string }>('backup', ids || null)
+  const a = document.createElement('a')
+  a.href = '/local/download/' + ticket
+  a.download = `Lumina-${new Date().toISOString().slice(0, 10)}.zip`
+  a.click()
+}
+export const errorText = (e: unknown) => (e instanceof Error ? e.message : '操作失败，请重试')
+export const AppContext = createContext<{
+  snapshot: Snapshot
+  refresh: () => Promise<void>
+  notify: Notice
+  change: (ids: string[], action: string, fields?: Partial<Fields>) => Promise<boolean>
+  open: (w: Work, collection?: Work[]) => void
+  favorite: (w: Work) => void
+  search: (s: string) => void
+}>(null!)
+export const useGallery = () => useContext(AppContext)
+export function usePref<T>(key: string, initial: T) {
+  const [value, set] = useState<T>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('lumina:' + key) ?? 'null') ?? initial
+    } catch {
+      return initial
+    }
+  })
+  useEffect(() => {
+    localStorage.setItem('lumina:' + key, JSON.stringify(value))
+  }, [value, key])
+  return [value, set] as const
+}
+export function useKey(handler: (e: KeyboardEvent) => void) {
+  const ref = useRef(handler)
+  ref.current = handler
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => ref.current(e)
+    window.addEventListener('keydown', f)
+    return () => window.removeEventListener('keydown', f)
+  }, [])
+}
+export function CopyButton({
+  text,
+  label = '',
+  title = '复制',
+  cls = 'icon',
+}: {
+  text: string
+  label?: string
+  title?: string
+  cls?: string
+}) {
+  const [copied, set] = useState(false)
+  const { notify } = useGallery()
+  return (
+    <button
+      className={cls + ' copy'}
+      type="button"
+      aria-label={title}
+      title={title}
+      disabled={!text}
+      onClick={async (e) => {
+        e.stopPropagation()
+        try {
+          await navigator.clipboard.writeText(text)
+          set(true)
+          setTimeout(() => set(false), 1600)
+          notify('已复制到剪贴板')
+        } catch {
+          notify('无法访问剪贴板，请手动选中文字复制')
+        }
+      }}
+    >
+      {copied ? <Check /> : <Copy />}
+      {label && <span>{copied ? '已复制' : label}</span>}
+    </button>
+  )
+}
+export function Like({ work, cls = '' }: { work: Work; cls?: string }) {
+  const { favorite } = useGallery()
+  const label = work.favorite ? '取消收藏' : '收藏'
+  return (
+    <button
+      type="button"
+      aria-pressed={work.favorite}
+      aria-label={label}
+      title={label}
+      className={`icon like ${work.favorite ? 'liked' : ''} ${cls}`}
+      onClick={(e) => {
+        e.stopPropagation()
+        favorite(work)
+      }}
+    >
+      <Heart fill={work.favorite ? 'currentColor' : 'none'} />
+    </button>
+  )
+}
+export function Modal({
+  close,
+  children,
+  cls = '',
+  label,
+}: {
+  close: () => void
+  children: ReactNode
+  cls?: string
+  label: string
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const click = useRef(false)
+  useEffect(() => {
+    const d = ref.current!
+    const prev = document.activeElement as HTMLElement
+    d.showModal()
+    return () => {
+      d.close()
+      prev?.focus({ preventScroll: true })
+    }
+  }, [])
+  return createPortal(
+    <dialog
+      className={'backdrop ' + cls}
+      ref={ref}
+      aria-label={label}
+      onCancel={(e) => {
+        // A nested dialog may be a React child even when portaled to document.body.
+        e.stopPropagation()
+        e.preventDefault()
+        close()
+      }}
+      onPointerDown={(e) => (click.current = e.target === ref.current)}
+      onClick={(e) => {
+        if (click.current && e.target === ref.current) close()
+      }}
+    >
+      <motion.div
+        className="panel"
+        initial={{ opacity: 0, y: 12, scale: 0.975 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.26, ease: [0.22, 0.9, 0.35, 1] }}
+      >
+        {children}
+      </motion.div>
+      <div className="toast-layer" />
+    </dialog>,
+    document.body
+  )
+}
+export function Close({ close }: { close: () => void }) {
+  return (
+    <button type="button" aria-label="关闭" title="关闭 · Esc" className="icon close" onClick={close}>
+      <X />
+    </button>
+  )
+}
+export function Confirm({
+  text,
+  yes,
+  no,
+  ok = '确认',
+}: {
+  text: string
+  yes: () => void
+  no: () => void
+  ok?: string
+}) {
+  return (
+    <Modal label="确认操作" cls="confirm" close={no}>
+      <h2>{ok}？</h2>
+      <p>{text}</p>
+      <footer>
+        <button className="subtle" onClick={no}>
+          取消
+        </button>
+        <button className="danger" onClick={yes}>
+          {ok}
+        </button>
+      </footer>
+    </Modal>
+  )
+}
