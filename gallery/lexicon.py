@@ -22,6 +22,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from .store import ROOT, encode
+from .work_mode import ADULT_SECTION, ADULT_TEXT, SEXUAL_TERMS
 
 KINDS = {0: "general", 1: "artist", 3: "series", 4: "character", 5: "meta"}
 MINOR_TERMS = re.compile(
@@ -29,14 +30,6 @@ MINOR_TERMS = re.compile(
     r"\b(?:loli(?:con)?|shota(?:con)?|underage|preteen|child(?:ren)?|minor)\b",
     re.IGNORECASE,
 )
-SEXUAL_TERMS = re.compile(
-    r"色情|裸露|裸体|乳头|阴茎|阴道|性交|性爱|交媾|做爱|口交|肛交|自慰|淫|"
-    r"\b(?:nsfw|r18g?|hentai|nude|naked|sex(?:ual)?|porn(?:ography)?|fetish|"
-    r"lewd|rape|molest|masturbat(?:e|ion)|orgasm|ejaculat(?:e|ion)|penis|vagina|"
-    r"vulva|pussy|cock|dick|cum|nipple|areola)\b",
-    re.IGNORECASE,
-)
-ADULT_SECTION = re.compile(r"涩涩|色色|r[\W_]*18|成人向|nsfw", re.IGNORECASE)
 
 
 def excluded(section, title, body):
@@ -275,6 +268,7 @@ class Lexicon:
             self.path = self.writable / ".cache" / (digest.hexdigest() + ".sqlite3")
         self.writer = threading.Lock()
         self.readers = threading.Lock()
+        self._work_view = None
 
     def sync(self, *, only_missing=False):
         # Two first lookups (UI and MCP) must never see a half-built index.
@@ -307,6 +301,7 @@ class Lexicon:
                     temp.replace(target)
                     self.directory = self.writable
                     self.path = target
+                    self._work_view = None
                 return info
         except (
             OSError,
@@ -338,11 +333,40 @@ class Lexicon:
         except (sqlite3.Error, ValueError, TypeError) as exc:
             raise HTTPException(503, "无法读取本地词典，请重新同步") from exc
 
-    def info(self):
+    def _filtered(self, db):
+        # Called under the reader lock. Keep old and embedded read-only catalogues
+        # usable without a schema migration. Scan once, not on every keystroke.
+        stamp = self.path.stat().st_mtime_ns
+        if self._work_view is not None and self._work_view[0] == stamp:
+            return self._work_view[1:]
+        info = json.loads(db.execute("SELECT info FROM metadata").fetchone()[0])
+        blocked = []
+        counts, versions, sections = Counter(), Counter(), Counter()
+        for key, kind, version, section, words in db.execute(
+            "SELECT id,kind,version,section,words FROM terms WHERE adult=0"
+        ):
+            if ADULT_TEXT.search(words):
+                blocked.append(key)
+                continue
+            counts[kind] += 1
+            if version:
+                versions[version] += 1
+                sections[section] += 1
+        counts.setdefault("book", 0)
+        info.update(
+            total=sum(counts.values()), counts=counts, versions=versions,
+            sections=sections, adult_sections={},
+        )
+        self._work_view = stamp, info, encode(blocked)
+        return self._work_view[1:]
+
+    def info(self, work_mode=False):
         with self.reader() as db:
+            if work_mode:
+                return self._filtered(db)[0]
             return json.loads(db.execute("SELECT info FROM metadata").fetchone()[0])
 
-    def search(self, data: Lookup):
+    def search(self, data: Lookup, work_mode=False):
         conditions, args = [], []
         if data.kind == "adult":
             conditions.append("adult=1")
@@ -364,8 +388,11 @@ class Lexicon:
         for word in dict.fromkeys(q.split()):
             conditions.append("instr(words,?)>0")
             args.append(word)
-        where = " WHERE " + " AND ".join(conditions) if conditions else ""
         with self.reader() as db:
+            if work_mode:
+                conditions.append("adult=0 AND id NOT IN (SELECT value FROM json_each(?))")
+                args.append(self._filtered(db)[1])
+            where = " WHERE " + " AND ".join(conditions) if conditions else ""
             if q:
                 # Literal substring search works for single Han characters, punctuation,
                 # and underscore-separated names; don't interpret SQL/FTS syntax.

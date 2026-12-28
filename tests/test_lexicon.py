@@ -67,6 +67,24 @@ class LexiconTest(unittest.TestCase):
     def search(self, **query):
         return self.catalog.search(Lookup(**query))
 
+    def test_work_mode_applies_before_paging_and_preserves_bookmarks(self):
+        books = self.search(kind="book")["items"]
+        saved = [item["uid"] for item in books]
+        info = self.catalog.info(work_mode=True)
+        self.assertEqual(info["total"], 4)
+        self.assertEqual(info["adult_sections"], {})
+        self.assertEqual(info["sections"], {"普通": 1})
+        self.assertEqual(info["versions"], {"5": 1})
+        first = self.catalog.search(Lookup(saved=saved, limit=1), work_mode=True)
+        self.assertEqual(first, {"total": 1, "items": [books[-1]]})
+        for criteria in ({"kind": "adult"}, {"query": "nsfw"}, {"section": "成人向"}):
+            self.assertEqual(self.catalog.search(Lookup(**criteria), work_mode=True)["total"], 0)
+        self.assertEqual(self.search(saved=saved)["items"], books)
+        self.entries.append(["5", "普通", "风景", "hills"])
+        self.recipes.write_bytes(gzip.compress(json.dumps(self.entries).encode()))
+        self.catalog.sync()
+        self.assertEqual(self.catalog.info(work_mode=True)["total"], 5)
+
     def test_local_adult_category_raw_text_and_bookmarks_survive_sync(self):
         original = self.recipes.read_bytes()
         info = self.catalog.info()

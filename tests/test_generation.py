@@ -243,6 +243,30 @@ class PersonalAssetsTest(unittest.TestCase):
             self.assertEqual(self.client.get("/local/generator/status", headers=UI).json(), {"state": "idle"})
             send.assert_called_once()
 
+    def test_work_mode_rejects_flagged_prompts_before_submission(self):
+        self.client.post("/local/work-mode/on", headers=UI)
+        with patch("gallery.generator.generate") as send:
+            response = self.client.post("/local/generator/generate", headers=UI,
+                                        json={"positive_prompt": "rating:explicit"})
+            self.assertEqual(response.status_code, 422)
+            send.assert_not_called()
+
+    def test_work_mode_also_hides_history_and_previews_after_tagging(self):
+        raw = png()
+        preview = {"images": [{"raw": raw}], "metadata": {"positive_prompt": "ink"}}
+        with patch("gallery.generator.generate", return_value=preview):
+            result = self.client.post("/local/generator/generate", headers=UI, json={"positive_prompt": "ink"}).json()
+        key = result["previews"][0]["history_id"]
+        self.store.add(raw, "test.png", {"tags": ["nsfw"]}, "generated")
+        self.client.post("/local/work-mode/on", headers=UI)
+        self.assertEqual(self.client.get("/local/generator/status", headers=UI).json()["state"], "hidden")
+        self.assertEqual(self.client.get("/local/generator/history", headers=UI).json()["items"], [])
+        for path in (f"generator-preview/{result['preview_id']}/0", f"generator-history/{key}/thumb"):
+            self.assertEqual(self.client.get("/local/image/" + path).status_code, 404)
+        self.client.post("/local/work-mode/off", headers=UI)
+        self.assertEqual(self.client.get("/local/generator/status", headers=UI).json()["state"], "ready")
+        self.assertEqual(self.client.get(f"/local/image/generator-history/{key}/original").content, raw)
+
     def test_history_survives_service_restart_and_is_independent_from_gallery(self):
         raw = png()
         preview = {"images": [{"raw": raw, "seed": 0}], "metadata": {"positive_prompt": "original", "style_prompt": "ink"}}

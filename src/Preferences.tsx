@@ -29,6 +29,7 @@ import {
 } from './core'
 
 type Props = {
+  requestMode: () => void
   showTrash: boolean
   close: () => void
   play: boolean
@@ -68,6 +69,7 @@ function Toggle({
 }
 export function Preferences({
   showTrash,
+  requestMode,
   close,
   play,
   setPlay,
@@ -155,6 +157,12 @@ export function Preferences({
           {tab === 0 && (
             <>
               <Toggle
+                title="工作模式"
+                desc="按分类、标签、标题和正向提示词隐藏成人向内容，不分析图片。漏网作品可加 NSFW 标签。"
+                on={snapshot.work_mode}
+                set={requestMode}
+              />
+              <Toggle
                 title="首页精选"
                 desc="优先展示设为精选的作品，否则显示最近添加的图片。"
                 on={showHero}
@@ -206,9 +214,10 @@ export function Preferences({
                 <CopyButton text={snapshot.path} title="复制存储位置" />
               </div>
               <h3>导出画廊</h3>
+              {snapshot.work_mode && <p>上方仅统计可见作品。完整备份仍包含工作模式隐藏的作品和提示词。</p>}
               <p>将个人原图、三类提示词、收藏与生成信息打包为 ZIP。回收站、示例和接口密钥不会打包。</p>
               <button
-                disabled={busy || !mine.length}
+                disabled={busy || (!mine.length && !snapshot.work_mode)}
                 className="primary"
                 onClick={() =>
                   task(async () => {

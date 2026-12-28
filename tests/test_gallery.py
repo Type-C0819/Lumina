@@ -51,6 +51,34 @@ class GalleryTest(unittest.TestCase):
     def state(self):
         return self.client.get("/local/snapshot", headers=UI).json()
 
+    def test_work_mode_persists_filters_local_views_and_restores_originals(self):
+        safe = self.add(title="海边", negative_prompt="NSFW, nude", style_prompt="ink").json()
+        private = self.add(picture(index="1"), title="夜色", tags="ＮＳＦＷ", favorite=True,
+                           featured=True, style_prompt="ink", character_name="暗夜旅人").json()
+        trash = self.add(picture(index="2"), positive_prompt="1.1::R-18::").json()
+        self.local("change", json={"action": "trash", "ids": [trash["id"]]})
+        self.local("styles", json={"name": "私藏", "prompt": "rating:explicit"})
+        self.local("personal-prompts", json={"name": "隐藏", "positive_prompt": "adult_content"})
+        self.local("personal-prompts", json={"name": "保留", "positive_prompt": "sky", "negative_prompt": "nsfw"})
+        original = self.state()
+        self.assertFalse(original["work_mode"])
+        filtered = self.local("work-mode/on").json()
+        self.assertTrue(filtered["work_mode"])
+        self.assertEqual(filtered["works"], [safe])
+        self.assertEqual(len(filtered["styles"]), 1)
+        self.assertEqual(filtered["styles"][0]["works"], [safe])
+        self.assertEqual(self.client.get("/local/styles", headers=UI).json(), filtered["styles"])
+        terms = self.client.get("/local/personal-prompts", headers=UI).json()
+        self.assertEqual([t["name"] for t in terms], ["保留"])
+        for kind in ("thumb", "original", "download"):
+            self.assertEqual(self.client.get(f"/local/image/{private['id']}/{kind}").status_code, 404)
+        self.assertEqual(self.client.get(f"/local/image/{safe['id']}/original").content, self.raw)
+        with TestClient(create_app(self.directory.name)) as other:
+            self.assertEqual(other.get("/local/snapshot", headers=UI).json(), filtered)
+        self.assertEqual(self.local("work-mode/off").json()["works"], original["works"])
+        self.assertEqual(self.state()["styles"], original["styles"])
+        self.assertEqual(len(self.client.get("/local/personal-prompts", headers=UI).json()), 2)
+
     def test_metadata_and_persistence(self):
         self.assertEqual(len(self.state()["works"]), 24)
         preview = self.local("preview", files={"file": ("flower.png", self.raw)}).json()

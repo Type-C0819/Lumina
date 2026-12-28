@@ -7,7 +7,8 @@ import uuid
 from fastapi import HTTPException
 
 from .images import inspect_image
-from .store import digest, encode, now
+from .store import Store, digest, encode, now
+from .work_mode import hidden
 
 LIMIT = 100
 
@@ -58,14 +59,27 @@ def record(store, images, metadata):
     return entries
 
 
+def _visible(db, key=None):
+    # An archived candidate can acquire an NSFW tag later. Match the original
+    # bytes even if the work is now in the trash.
+    work_mode = Store.work_mode_in(db)
+    rows = db.execute(
+        """SELECT h.payload, w.payload FROM generation_history h
+           LEFT JOIN works w ON w.hash=h.hash WHERE (? IS NULL OR h.id=?)
+           ORDER BY h.rowid DESC""", (key, key)
+    )
+    for payload, linked in rows:
+        item = json.loads(payload)
+        work = json.loads(linked) if linked else {}
+        if work_mode and (hidden(item["fields"]) or hidden(work)):
+            continue
+        item["work_id"] = None if work.get("deleted_at") else work.get("id")
+        yield item
+
+
 def recent(store):
     with store.session() as db:
-        rows = db.execute("""
-            SELECT h.payload, w.id FROM generation_history h LEFT JOIN works w
-            ON w.hash=h.hash AND json_extract(w.payload, '$.deleted_at') IS NULL
-            ORDER BY h.rowid DESC
-        """)
-        return [{**json.loads(payload), "work_id": work_id} for payload, work_id in rows]
+        return list(_visible(db))
 
 
 def _lookup(db, key):
@@ -77,7 +91,10 @@ def _lookup(db, key):
 
 def file(store, key, thumb=False):
     with store.session() as db:
-        path = _path(store, _lookup(db, key), thumb)
+        item = next(_visible(db, key), None)
+        if not item:
+            raise HTTPException(404, "这张图已不在生图历史中")
+        path = _path(store, item, thumb)
     if not path.is_file():
         raise HTTPException(404, "生图历史文件未找到")
     return path

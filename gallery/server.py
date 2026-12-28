@@ -21,6 +21,7 @@ from .images import MAX_BYTES, inspect_image
 from . import generator, history
 from .lexicon import Lexicon, Lookup
 from .store import ROOT, Store, digest, style_key
+from .work_mode import hidden
 
 
 class Change(BaseModel):
@@ -143,8 +144,7 @@ def create_app(path=None, default_demo="auto"):
         )
         result.headers["Cache-Control"] = (
             "private, max-age=86400"
-            if url.startswith(("/assets/", "/fonts/", "/local/image/"))
-            and not url.startswith(("/local/image/generator-preview/", "/local/image/generator-history/"))
+            if url.startswith(("/assets/", "/fonts/"))
             else "no-store"
         )
         return result
@@ -162,8 +162,15 @@ def create_app(path=None, default_demo="auto"):
     @app.get("/local/snapshot")
     def snapshot():
         data = db.snapshot()
-        data["styles"] = db.styles()
+        if data["work_mode"]:
+            data["works"] = [w for w in data["works"] if not hidden(w)]
+        data["styles"] = db.styles(work_mode=data["work_mode"], works=data["works"])
         return data
+
+    @app.post("/local/work-mode/{mode}")
+    def set_work_mode(mode: Literal["on", "off"]):
+        db.set("work_mode", mode)
+        return snapshot()
 
     @app.get("/local/revision")
     def revision():
@@ -171,11 +178,12 @@ def create_app(path=None, default_demo="auto"):
 
     @app.get("/local/lexicon")
     def lexicon():
-        return catalog.info()
+        return catalog.info(work_mode=db.work_mode)
 
     @app.get("/local/personal-prompts")
     def personal_prompts(q: str = "", kind: str = ""):
-        return db.personal_prompts(q[:200], kind[:24])
+        items = db.personal_prompts(q[:200], kind[:24])
+        return [item for item in items if not hidden(item)] if db.work_mode else items
 
     @app.post("/local/personal-prompts")
     def add_personal_prompt(data: PersonalPromptInput):
@@ -191,7 +199,7 @@ def create_app(path=None, default_demo="auto"):
 
     @app.get("/local/styles")
     def styles():
-        return db.styles()
+        return db.styles(work_mode=db.work_mode)
 
     @app.post("/local/styles")
     def add_style(data: StyleInput):
@@ -236,6 +244,19 @@ def create_app(path=None, default_demo="auto"):
         if studio.get("state") in ("ready", "failed") and time.monotonic() - studio["created"] > 7200:
             studio.clear()
 
+    def preview_hidden():
+        if not db.work_mode:
+            return False
+        if hidden(studio["metadata"]):
+            return True
+        # Check current tags, not only the fields at the time of generation.
+        with db.session() as conn:
+            for image in studio["images"]:
+                row = conn.execute("SELECT payload FROM works WHERE hash=?", (digest(image["raw"]),)).fetchone()
+                if row and hidden(json.loads(row[0])):
+                    return True
+        return False
+
     def preview_info():
         return {
             "preview_id": studio["preview_id"],
@@ -255,6 +276,8 @@ def create_app(path=None, default_demo="auto"):
             expire_studio()
             state = studio.get("state", "idle")
             if state == "ready":
+                if preview_hidden():
+                    return {"state": "hidden", "detail": "工作模式已隐藏待处理的候选图，退出工作模式后可继续处理。"}
                 return {"state": state, **preview_info()}
             if state == "running":
                 return {"state": state, "elapsed": int(time.monotonic() - studio["created"]), "received": studio["received"]}
@@ -268,6 +291,8 @@ def create_app(path=None, default_demo="auto"):
 
     @app.post("/local/generator/generate")
     def generate_image(data: GeneratorInput):
+        if db.work_mode and hidden(data.model_dump()):
+            raise HTTPException(422, "工作模式下已拦截成人向提示词，未提交生图请求")
         # Run generation AND publication in the same worker, even if the
         # initiating page disconnects before the upstream response arrives.
         with pending_lock:
@@ -298,7 +323,7 @@ def create_app(path=None, default_demo="auto"):
 
     def require_preview(preview_id):
         expire_studio()
-        if studio.get("preview_id") != preview_id:
+        if studio.get("preview_id") != preview_id or preview_hidden():
             raise HTTPException(404, "候选图已失效或已处理，请刷新工坊查看当前任务")
         return studio
 
@@ -383,11 +408,12 @@ def create_app(path=None, default_demo="auto"):
 
     @app.post("/local/lexicon/sync")
     def sync_lexicon():
-        return catalog.sync()
+        catalog.sync()
+        return lexicon()
 
     @app.post("/local/lexicon/search")
     def search_lexicon(data: Lookup):
-        return catalog.search(data)
+        return catalog.search(data, work_mode=db.work_mode)
 
     @app.post("/local/preview")
     def preview(file: UploadFile):
@@ -396,7 +422,15 @@ def create_app(path=None, default_demo="auto"):
     @app.post("/local/characters/match")
     def match_characters(data: CharacterPreview):
         with db.session() as conn:
-            names = character_names(conn, data.exclude_id)
+            if db.work_mode_in(conn):
+                names = {
+                    w["character_name"]: character_key(w["character_name"])
+                    for w in db.rows(conn)
+                    if w["id"] != data.exclude_id and not w.get("deleted_at")
+                    and w["character_name"] and not hidden(w)
+                }
+            else:
+                names = character_names(conn, data.exclude_id)
         # Full names in the same batch can complete shorter entries in any order.
         result = [None] * len(data.entries)
         order = sorted(
@@ -484,6 +518,8 @@ def create_app(path=None, default_demo="auto"):
         request: Request, key: str, kind: Literal["original", "thumb", "download"]
     ):
         w = db.one(key, request.url.path.startswith("/api/"))
+        if request.url.path.startswith("/local/") and db.work_mode and hidden(w):
+            raise HTTPException(404, "作品不存在")
         path = db.file(w, kind == "thumb")
         if not path.is_file():
             raise HTTPException(404, "未找到对应图片文件")

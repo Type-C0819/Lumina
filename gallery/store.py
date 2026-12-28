@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from .characters import character_names, match_character
 from .images import MAX_BYTES, inspect_image
+from .work_mode import hidden
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLES = ROOT / "samples"
@@ -132,6 +133,7 @@ class Store:
                     ("revision", "0"),
                     ("token", ""),
                     ("demo", default_demo),
+                    ("work_mode", "off"),
                     ("likes", "{}"),
                     ("generator_config", "{}"),
                 ),
@@ -164,6 +166,15 @@ class Store:
     def set(self, key, value):
         with self.session(True) as db:
             db.execute("UPDATE settings SET value=? WHERE key=?", (value, key))
+
+    @staticmethod
+    def work_mode_in(db):
+        return db.execute("SELECT value FROM settings WHERE key='work_mode'").fetchone()[0] == "on"
+
+    @property
+    def work_mode(self):
+        with self.session() as db:
+            return self.work_mode_in(db)
 
     def rotate(self, enable):
         token = "lm_" + secrets.token_urlsafe(32) if enable else ""
@@ -217,18 +228,25 @@ class Store:
                 raise HTTPException(404, "词条不存在")
         return {"ok": True}
 
-    def styles(self):
+    def styles(self, *, work_mode=False, works=None):
         with self.session() as db:
-            works = [w for w in self.rows(db) if not w.get("deleted_at") and w.get("style_prompt", "").strip()]
+            if works is None:
+                works = self.rows(db)
+                if work_mode:
+                    works = [w for w in works if not hidden(w)]
             saved = [json.loads(row[0]) for row in db.execute("SELECT payload FROM style_presets")]
         groups = {}
         for work in works:
             prompt = work.get("style_prompt", "").strip()
+            if not prompt or work.get("deleted_at") or work.get("source") == "demo":
+                continue
             negative = work.get("negative_prompt", "").strip()
             identity = style_key(prompt, negative)
             group = groups.setdefault(identity, {"id": "", "name": work.get("style_name") or work.get("title") or "未命名画风", "prompt": prompt, "negative_prompt": negative, "works": []})
             group["works"].append(work)
         for item in saved:
+            if work_mode and hidden(item):
+                continue
             identity = style_key(item["prompt"], item.get("negative_prompt", ""))
             if identity in groups:
                 groups[identity].update({"id": item["id"], "name": item["name"]})
@@ -275,6 +293,7 @@ class Store:
         return {
             "works": items,
             "demo": cfg["demo"],
+            "work_mode": cfg["work_mode"] == "on",
             "revision": cfg["revision"],
             "bot": bool(cfg["token"]),
             "path": str(self.path),
@@ -338,6 +357,8 @@ class Store:
                     self.save(db, prev)
                     return prev
                 return None
+            if source != "bot" and self.work_mode_in(db) and hidden(prev):
+                raise HTTPException(409, "文件已存在，工作模式下已隐藏")
             msg = (
                 "已在回收站，可在设置中恢复" if prev.get("deleted_at") else "已在画廊中"
             )

@@ -64,7 +64,7 @@ type Choice = { value: string; label: string; detail?: string; meta?: string }
 type Preview = { index: number; seed?: number | string | null; selected: boolean; history_id?: string | null; ext?: string; archived?: boolean }
 type PreviewResult = { preview_id: string; previews: Omit<Preview, 'selected'>[] }
 type Transfer = { state: 'running'; elapsed: number; received: number | null }
-type StudioStatus = { state: 'idle' } | Transfer | { state: 'failed'; detail: string } | ({ state: 'ready' } & PreviewResult)
+type StudioStatus = { state: 'idle' } | Transfer | { state: 'failed' | 'hidden'; detail: string } | ({ state: 'ready' } & PreviewResult)
 
 export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snapshot; draft?: Draft; goGallery: () => void; edit: (draft: EditorDraft) => void }) {
   const { notify } = useGallery()
@@ -91,6 +91,7 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
   const [actionBusy, setBusy] = useState(false)
   const [watch, setWatch] = useState<'recover' | 'submit' | null>('recover')
   const [transfer, setTransfer] = useState<Transfer | null>(null)
+  const [hiddenPreview, setHiddenPreview] = useState('')
   const [generationError, setGenerationError] = useState('')
   const busy = actionBusy || watch !== null
   const [previewId, setPreviewId] = useState('')
@@ -124,6 +125,7 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
           setTransfer(status)
         } else if (watch === 'recover') {
           if (status.state === 'ready') showPreviews(status)
+          if (status.state === 'hidden') setHiddenPreview(status.detail)
           if (status.state === 'failed') setGenerationError(status.detail)
           setWatch(null)
           return
@@ -240,6 +242,11 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
       setWatch(null)
       notify(`候选图已生成 · ${result.previews.length} 张尚未保存到画廊`)
     } catch (error) {
+      if (error instanceof Error && error.message.startsWith('工作模式下已拦截')) {
+        setWatch(null)
+        notify(error.message)
+        return
+      }
       setGenerationError(error instanceof Error ? error.message : '未收到生图结果')
       if (submitted) setWatch('recover')
     }
@@ -404,6 +411,8 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
               {transfer && <span>已用 {transfer.elapsed} 秒{transfer.received !== null && ` · 已收到 ${transfer.received.toLocaleString()} 字节`}</span>}
               <span>请保持画廊服务运行。重新打开工坊可查看本次结果，不必再次提交。</span>
             </div>
+          ) : hiddenPreview ? (
+            <div className="studio-preview-empty" role="status"><span>{hiddenPreview}</span></div>
           ) : generationError ? (
             <div className="studio-preview-empty is-error" role="alert">
               <CircleAlert/><b>未取得候选图</b><span>{generationError}</span>
@@ -426,7 +435,7 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
           <div className="studio-stepper"><span>本次生成</span><div><button type="button" aria-label="减少张数" disabled={count <= 1} onClick={() => setCount((n) => Math.max(1, n - 1))}><Minus/></button><strong>{String(count).padStart(2, '0')}</strong><button type="button" aria-label="增加张数" disabled={count >= 4} onClick={() => setCount((n) => Math.min(4, n + 1))}><Plus/></button></div></div>
           <button type="button" className="studio-advanced-toggle" aria-expanded={advanced} onClick={() => setAdvanced((value) => !value)}><span><SlidersHorizontal/>高级参数</span><span>{advanced ? '收起' : 'Seed · Steps · CFG'}<ChevronDown className={advanced ? 'turned' : ''}/></span></button>
           {advanced && <div className="studio-advanced-fields"><label>随机种子<input value={seed} onChange={(e) => setSeed(e.target.value)} inputMode="numeric" placeholder="留空则随机"/></label><label>采样步数<input type="number" min={1} max={200} value={steps} onChange={(e) => setSteps(e.target.value)}/></label><label>CFG / Scale<input type="number" min={0} max={protocol === 'novelai' ? 10 : 100} step={0.5} value={scale} onChange={(e) => setScale(e.target.value)}/></label></div>}
-          <div className="studio-generate-wrap"><button type="button" className="studio-generate" disabled={busy || previews.length > 0 || !positive.trim() && !stylePrompt.trim()} onClick={() => void generate()}>{busy ? <LoaderCircle className="spin"/> : <WandSparkles/>}<span>{busy ? '正在生成候选图…' : previews.length ? '请先处理候选图' : '开始生成候选图'}</span><span className="generate-arrow">↗</span></button><small>{!ready ? '需要先连接图片服务；点击右上角配置。' : '结果先供你预览，不会自动写入画廊。上游可能会扣除额度。'}</small></div>
+          <div className="studio-generate-wrap"><button type="button" className="studio-generate" disabled={busy || !!hiddenPreview || previews.length > 0 || !positive.trim() && !stylePrompt.trim()} onClick={() => void generate()}>{busy ? <LoaderCircle className="spin"/> : <WandSparkles/>}<span>{busy ? '正在生成候选图…' : previews.length ? '请先处理候选图' : '开始生成候选图'}</span><span className="generate-arrow">↗</span></button><small>{!ready ? '需要先连接图片服务；点击右上角配置。' : '结果先供你预览，不会自动写入画廊。上游可能会扣除额度。'}</small></div>
         </aside>
       </div>
 

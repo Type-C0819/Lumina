@@ -197,6 +197,9 @@ export function Editor({
   const [idx, select] = useState(0)
   const entry = entries[idx] || entries[0]
   const v = entry.fields
+  const tags = tagList(entry.tagText)
+  const isNsfw = (tag: string) => tag.normalize('NFKC').toLowerCase() === 'nsfw'
+  const markedPrivate = tags.some(isNsfw)
   const title = v.title.trim()
   const sameTitles = entries.every((e) => e.fields.title.trim() === title)
   const { matches, checking, failed: matchFailed } = useCharacterMatches(entries, draft.work)
@@ -688,7 +691,7 @@ export function Editor({
             {!!allTags.length && (
               <div className="suggestions">
                 {allTags
-                  .filter((t) => !tagList(entry.tagText).includes(t))
+                  .filter((t) => !isNsfw(t) && !tags.includes(t))
                   .slice(0, 6)
                   .map((t) => (
                     <button
@@ -712,6 +715,17 @@ export function Editor({
                 onClick={() => patch({ featured: !v.featured })}
               >
                 <i>{v.featured && <Check />}</i>设为首页精选
+              </button>
+              <button
+                className={markedPrivate ? 'active' : ''}
+                aria-pressed={markedPrivate}
+                title="添加或移除 NSFW 标签。工作模式也会自动检查作品资料。"
+                onClick={() => {
+                  const next = markedPrivate ? tags.filter((t) => !isNsfw(t)) : [...tags, 'NSFW']
+                  patch({}, { tagText: next.join('，') })
+                }}
+              >
+                <i>{markedPrivate && <Check />}</i>工作模式隐藏
               </button>
             </div>
             {v.featured && (

@@ -33,6 +33,8 @@ import {
   Undo2,
   CloudOff,
   BookOpen,
+  BriefcaseBusiness,
+  ShieldCheck,
   WandSparkles,
 } from 'lucide-react'
 import {
@@ -40,6 +42,7 @@ import {
   api,
   backup,
   Close,
+  Confirm,
   CopyButton,
   errorText,
   groupStyles,
@@ -80,6 +83,7 @@ type Filters = typeof emptyFilter
 const unique = (values: string[]) => [...new Set(values.filter(Boolean))]
 function App() {
   const [snapshot, setSnap] = useState<Snapshot>({
+    work_mode: false,
     works: [],
     path: '',
     revision: '',
@@ -87,6 +91,60 @@ function App() {
     bot: false,
   })
   const [page, setPage] = useState(0)
+  const [offline, disconnect] = useState(false)
+  const channel = useRef<BroadcastChannel | null>(null)
+  const applySnapshot = useCallback((next: Snapshot) => {
+    setSnap((s) => (Number(next.revision) >= Number(s.revision) ? next : s))
+    disconnect(false)
+  }, [])
+  const refresh = useCallback(async () => {
+    applySnapshot(await api<Snapshot>('snapshot'))
+  }, [applySnapshot])
+  async function toggleMode() {
+    const mode = snapshot.work_mode ? 'off' : 'on'
+    const next = await api<Snapshot>('work-mode/' + mode, {})
+    applySnapshot(next)
+    channel.current?.postMessage(next.revision)
+  }
+  useEffect(() => {
+    const reload = () => refresh().catch(() => disconnect(true))
+    void reload()
+    if (typeof BroadcastChannel === 'undefined') return
+    const updates = new BroadcastChannel('lumina:work-mode')
+    channel.current = updates
+    updates.onmessage = reload
+    return () => updates.close()
+  }, [refresh])
+  useEffect(() => {
+    const check = async () => {
+      if (document.hidden) return
+      try {
+        if ((await api<string>('revision')) !== snapshot.revision || offline) await refresh()
+      } catch {
+        disconnect(true)
+      }
+    }
+    const interval = setInterval(check, 7000)
+    window.addEventListener('focus', check)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('focus', check)
+    }
+  }, [snapshot.revision, offline, refresh])
+  // A mode change must also drop stale viewers, prompt baskets, previews and search results.
+  return <Gallery key={String(snapshot.work_mode)} {...{ snapshot, page, setPage, refresh, toggleMode, offline }} />
+}
+
+function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
+  snapshot: Snapshot
+  page: number
+  setPage: (index: number) => void
+  refresh: () => Promise<void>
+  toggleMode: () => Promise<void>
+  offline: boolean
+}) {
+  const [confirmExit, setConfirmExit] = useState(false)
+  const [switching, setSwitching] = useState(false)
   const [style, setStyle] = useState('')
   const [generationDraft, setGenerationDraft] = useState<Partial<Fields>>({})
   const [styleEditor, setStyleEditor] = useState<{ style?: Style } | null>(null)
@@ -112,32 +170,7 @@ function App() {
     [draft, edit] = useState<Draft | null>(null),
     [view, viewSet] = useState<{ id: string; ids: string[] } | null>(null)
   const [drag, setDrag] = useState(false),
-    [mobileSearch, setMobile] = useState(false),
-    [offline, disconnect] = useState(false)
-  const refresh = useCallback(async () => {
-    const next = await api<Snapshot>('snapshot')
-    setSnap((s) => (Number(next.revision) >= Number(s.revision) ? next : s))
-    disconnect(false)
-  }, [])
-  useEffect(() => {
-    refresh().catch(() => disconnect(true))
-  }, [refresh])
-  useEffect(() => {
-    const check = async () => {
-      if (document.hidden) return
-      try {
-        if ((await api<string>('revision')) !== snapshot.revision || offline) await refresh()
-      } catch {
-        disconnect(true)
-      }
-    }
-    const interval = setInterval(check, 7000)
-    window.addEventListener('focus', check)
-    return () => {
-      clearInterval(interval)
-      window.removeEventListener('focus', check)
-    }
-  }, [snapshot.revision, offline, refresh])
+    [mobileSearch, setMobile] = useState(false)
   const notify = useCallback(
     (message: string, undo?: () => void) => setToast({ message, undo, id: Date.now() }),
     []
@@ -405,7 +438,22 @@ function App() {
     if (view && !viewerWorks.length) viewSet(null)
   }, [view, viewerWorks.length])
   const hero = page === 0 && showHero && !!active.length && (menu === 'filter' ? keepHero : !filtered)
-  const settingsProps = { play, showHero, quiet, setPlay, setHero, setQuiet }
+  async function switchMode() {
+    if (switching) return
+    setSwitching(true)
+    try {
+      await toggleMode()
+    } catch (e) {
+      notify(errorText(e))
+    } finally {
+      setSwitching(false)
+    }
+  }
+  function requestMode() {
+    if (snapshot.work_mode) setConfirmExit(true)
+    else void switchMode()
+  }
+  const settingsProps = { play, showHero, quiet, setPlay, setHero, setQuiet, requestMode }
   const [top, setTop] = useState(false)
   useEffect(() => {
     const cb = () => setTop(window.scrollY > 850)
@@ -487,11 +535,22 @@ function App() {
                     </>
                   )}
                   {page !== 4 && (
-                    <button className="primary add" onClick={() => page === 1 ? setStyleEditor({}) : edit({})}>
+                    <button className="primary add" aria-label={page === 1 ? '新增画风' : '添加作品'} onClick={() => page === 1 ? setStyleEditor({}) : edit({})}>
                       <Plus />
                       {page === 1 ? '新增画风' : '添加作品'}
                     </button>
                   )}
+                  <button
+                    className="icon work-mode"
+                    disabled={!snapshot.revision || switching}
+                    aria-label="工作模式"
+                    aria-pressed={snapshot.work_mode}
+                    title={snapshot.work_mode ? '工作模式已开启 · 点击退出' : '开启工作模式 · 按分类、标签和提示词隐藏成人向内容'}
+                    onClick={requestMode}
+                  >
+                    {snapshot.work_mode ? <ShieldCheck /> : <BriefcaseBusiness />}
+                    <span>工作模式</span>
+                  </button>
                   <button
                     className="icon gear"
                     onClick={() => setSettings('general')}
@@ -765,6 +824,7 @@ function App() {
                           <h2>
                             {filtered
                               ? '没有找到匹配的内容'
+                              : snapshot.work_mode ? '工作模式下暂无可显示的内容'
                               : page === 2
                                 ? '还没有收藏'
                                 : library
@@ -774,6 +834,7 @@ function App() {
                           <p>
                             {filtered
                               ? '试试更短的关键词，或减少筛选条件。'
+                              : snapshot.work_mode ? '部分作品和提示词可能已隐藏，原始数据仍保留在本机。'
                               : page === 2
                                 ? '点一下作品上的爱心，就能在这里找到它。'
                                 : library
@@ -933,6 +994,14 @@ function App() {
                 {...settingsProps}
                 showTrash={settings === 'trash'}
                 close={() => setSettings(null)}
+              />
+            )}
+            {confirmExit && (
+              <Confirm
+                ok="退出工作模式"
+                text="退出后，之前隐藏的作品和提示词将重新显示。"
+                no={() => setConfirmExit(false)}
+                yes={() => { setConfirmExit(false); void switchMode() }}
               />
             )}
             {toast && (

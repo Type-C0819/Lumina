@@ -394,7 +394,7 @@ function Composer({
 }
 
 export function Lexicon({ target, apply, close }: Props) {
-  const { notify } = useGallery()
+  const { notify, snapshot } = useGallery()
   const { saved, setSaved, basket, setBasket, loading, info, load, failure } =
     useContext(DictionaryContext)
   const [local, setLocal] = useState<Term[]>([])
@@ -533,10 +533,11 @@ export function Lexicon({ target, apply, close }: Props) {
   const listing = (
     <div className="source-list">
       {sources.map(([key, name, Icon]) => {
+        if (snapshot.work_mode && key === 'adult') return null
         if (!hasTags && !['', 'saved', 'book', 'adult'].includes(key)) return null
         const amount =
           key === 'saved'
-            ? saved.length
+            ? snapshot.work_mode ? undefined : saved.length
             : key === 'adult'
               ? info && adultCount(info)
               : !key
@@ -549,7 +550,7 @@ export function Lexicon({ target, apply, close }: Props) {
             <button aria-pressed={scope === key} aria-label={name} onClick={() => reset(key)}>
               <Icon />
               {name}
-              <small>{amount === undefined ? '—' : count(amount)}</small>
+              {amount !== undefined && <small>{count(amount)}</small>}
             </button>
           </div>
         )

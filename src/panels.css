@@ -342,6 +342,10 @@
   align-items: center;
   font-size: 13px;
 }
+.flags {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
 .flags button {
   color: #c2c1d1;
 }

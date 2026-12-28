@@ -39,6 +39,7 @@ const styleTextKey = (text = '') => text.trim().replace(/\r\n?/g, '\n')
 export const styleKey = (s: Pick<Style, 'prompt' | 'negative_prompt'>) =>
   `${styleTextKey(s.prompt)}\u0000${styleTextKey(s.negative_prompt)}`
 export type Snapshot = {
+  work_mode: boolean
   works: Work[]
   demo: 'auto' | 'show' | 'hide'
   revision: string
