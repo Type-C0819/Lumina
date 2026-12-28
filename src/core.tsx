@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Copy, Heart, X } from 'lucide-react'
+import { Check, ClipboardCopy, Copy, Download, Heart, LoaderCircle, X } from 'lucide-react'
 import { motion } from 'motion/react'
 
 export const blank = {
@@ -217,6 +217,67 @@ export function CopyButton({
     </button>
   )
 }
+// Use original pixels (not the cropped thumbnail, a URL, or prompt metadata).
+// Clipboard image support is most portable with a single PNG representation.
+async function clipboardPng(src: string) {
+  const img = new Image()
+  img.src = src
+  await img.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = img.naturalWidth
+  canvas.height = img.naturalHeight
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw Error('无法读取图片')
+  ctx.drawImage(img, 0, 0)
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(Error('无法转换图片'))), 'image/png')
+  })
+}
+
+export function CopyImageButton({ src, cls = '' }: { src: string; cls?: string }) {
+  const { notify } = useGallery()
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState('')
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(''), 1600)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+  async function copy() {
+    if (busy) return
+    if (!navigator.clipboard?.write || !window.ClipboardItem) {
+      notify('此浏览器不支持复制图片，请下载原图或使用右键复制')
+      return
+    }
+    setBusy(true)
+    try {
+      // Start writing during the click gesture, even if image decoding is slow.
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': clipboardPng(src) })])
+      setCopied(src)
+      notify('图片已复制，可按 Ctrl + V 粘贴')
+    } catch {
+      notify('复制图片失败，请检查剪贴板权限，或下载原图')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <button type="button" className={`icon image-copy ${cls}`} title="复制图片" aria-label="复制图片"
+      disabled={busy} onClick={(e) => { e.stopPropagation(); void copy() }}>
+      {busy ? <LoaderCircle className="spin" /> : copied === src ? <Check /> : <ClipboardCopy />}
+    </button>
+  )
+}
+
+export function ImageActions({ src, filename }: { src: string; filename: string }) {
+  return (
+    <span className="image-actions">
+      <CopyImageButton src={src} />
+      <a className="icon" href={src} download={filename} title="保存到本地" aria-label="保存到本地"><Download /></a>
+    </span>
+  )
+}
+
 export function Like({ work, cls = '' }: { work: Work; cls?: string }) {
   const { favorite } = useGallery()
   const label = work.favorite ? '取消收藏' : '收藏'

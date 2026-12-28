@@ -1,17 +1,21 @@
 import base64
+import http.client
 import io
 import json
 import tempfile
+import threading
 import unittest
 import urllib.error
+import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock, patch
 from fastapi import HTTPException
 
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from gallery import generator
+from gallery import generator, history
 from gallery.mcp_stdio import _dispatch
 from gallery.server import create_app
 from gallery.store import Store
@@ -24,6 +28,48 @@ def png():
     out = io.BytesIO()
     image.save(out, "PNG")
     return out.getvalue()
+
+
+class ImageTransportTest(unittest.TestCase):
+    def test_remote_provider_uses_system_proxy_but_local_stays_direct(self):
+        proxies = {"https": "http://127.0.0.1:7897", "http": "http://127.0.0.1:7897"}
+        with patch("urllib.request.getproxies", return_value=proxies):
+            remote = generator._opener("https://relay.example/ai/generate-image", False)
+            self.assertTrue(any(isinstance(h, generator.NoRedirect) for h in remote.handlers))
+            self.assertEqual([h.proxies for h in remote.handlers if isinstance(h, urllib.request.ProxyHandler)], [proxies])
+            for host in ("localhost", "127.0.0.1", "[::1]"):
+                local = generator._opener(f"http://{host}:4000/v1/models", False)
+                self.assertFalse(any(isinstance(h, urllib.request.ProxyHandler) and h.proxies for h in local.handlers))
+
+    def test_incomplete_responses_are_not_replayed_or_passed_to_zip_parser(self):
+        for framing in (b"Content-Length: 16\r\n\r\nabc", b"Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n"):
+            socket = Mock()
+            socket.makefile.return_value = io.BytesIO(b"HTTP/1.1 200 OK\r\n" + framing)
+            response = http.client.HTTPResponse(socket)
+            response.begin()
+            progress = []
+            with patch("gallery.generator._opener") as opener:
+                opener.return_value.open.return_value = response
+                with self.assertRaises(HTTPException) as caught:
+                    generator.request("https://relay.example/", "secret", {"input": "test"}, progress=progress.append)
+                self.assertIn("数据传输中断，已收到 3 字节", caught.exception.detail)
+                self.assertEqual(progress, [None, 0, 3])
+                opener.return_value.open.assert_called_once()
+
+    def test_transfer_timeout_is_distinct_from_waiting_for_headers(self):
+        with patch("gallery.generator._opener") as opener:
+            send = opener.return_value.open
+            send.side_effect = urllib.error.URLError(TimeoutError())
+            with self.assertRaisesRegex(HTTPException, "等待响应超时"):
+                generator.request("https://relay.example/", "secret", {"input": "test"})
+            send.assert_called_once()
+            send.reset_mock(side_effect=True)
+            response = send.return_value.__enter__.return_value
+            response.length = None
+            response.read1.side_effect = [b"x" * 1024, TimeoutError()]
+            with self.assertRaisesRegex(HTTPException, "接收数据超时，已收到 1,024 字节"):
+                generator.request("https://relay.example/", "secret", {"input": "test"})
+            send.assert_called_once()
 
 
 class PersonalAssetsTest(unittest.TestCase):
@@ -147,6 +193,132 @@ class PersonalAssetsTest(unittest.TestCase):
         self.assertEqual(len(saved.json()["works"]), 1)
         self.assertEqual(len(self.store.snapshot()["works"]), 1)
         self.assertEqual(self.client.get(f"/local/image/generator-preview/{ticket}/0").status_code, 404)
+        self.assertEqual(self.client.get("/local/generator/status", headers=UI).json(), {"state": "idle"})
+
+    def test_reconnect_observes_one_job_and_cannot_double_submit(self):
+        started, finish = threading.Event(), threading.Event()
+        def generate(*args, progress, **kwargs):
+            progress(123)
+            started.set()
+            if not finish.wait(5):
+                raise TimeoutError
+            return {"images": [{"raw": png(), "seed": 42}], "metadata": {"positive_prompt": "private"}}
+
+        def submit():
+            return self.client.post("/local/generator/generate", headers=UI, json={"positive_prompt": "private"})
+
+        status = "/local/generator/status"
+        self.assertEqual(self.client.get(status).status_code, 403)
+        with patch("gallery.generator.generate", side_effect=generate) as send, ThreadPoolExecutor(1) as worker:
+            first = worker.submit(submit)
+            try:
+                self.assertTrue(started.wait(3))
+                running = self.client.get(status, headers=UI).json()
+                self.assertEqual((running["state"], running["received"]), ("running", 123))
+                self.assertEqual(submit().status_code, 409)
+            finally:
+                finish.set()
+            result = first.result().json()
+            self.assertEqual(submit().status_code, 409)
+            send.assert_called_once()
+        ready = self.client.get(status, headers=UI)
+        self.assertEqual(ready.json(), {"state": "ready", **result})
+        self.assertNotIn("private", ready.text)
+        self.assertNotIn("raw", ready.text)
+        self.assertEqual(ready.headers["cache-control"], "no-store")
+        self.client.delete("/local/generator/previews/" + result["preview_id"], headers=UI)
+        self.assertEqual(self.client.get(status, headers=UI).json(), {"state": "idle"})
+
+    def test_failure_is_recoverable_without_keys_and_expires(self):
+        generator.save_config(self.store, {"base_url": "https://relay.example", "model": "mock", "protocol": "novelai", "api_key": "relay-secret"})
+        with patch("gallery.server.time") as clock, patch("gallery.generator.request", return_value=("application/json", b'{"message":"error relay-secret"}')) as send:
+            clock.monotonic.return_value = 1
+            response = self.client.post("/local/generator/generate", headers=UI, json={"positive_prompt": "test"})
+            self.assertEqual(response.status_code, 502)
+            status = self.client.get("/local/generator/status", headers=UI)
+            self.assertEqual(status.json()["state"], "failed")
+            self.assertIn("密钥已隐藏", status.text)
+            self.assertNotIn("relay-secret", status.text)
+            clock.monotonic.return_value = 7202
+            self.assertEqual(self.client.get("/local/generator/status", headers=UI).json(), {"state": "idle"})
+            send.assert_called_once()
+
+    def test_history_survives_service_restart_and_is_independent_from_gallery(self):
+        raw = png()
+        preview = {"images": [{"raw": raw, "seed": 0}], "metadata": {"positive_prompt": "original", "style_prompt": "ink"}}
+        with patch("gallery.generator.generate", return_value=preview) as send:
+            result = self.client.post("/local/generator/generate", headers=UI, json={"positive_prompt": "original"}).json()
+            send.assert_called_once()
+        key = result["previews"][0]["history_id"]
+        self.assertTrue(key)
+        self.assertEqual(result["previews"][0]["ext"], "png")
+        self.client.delete("/local/generator/previews/" + result["preview_id"], headers=UI)
+        self.assertEqual(self.store.snapshot()["works"], [])
+        url = "/local/generator/history"
+        original = f"/local/image/generator-history/{key}/original"
+        with TestClient(create_app(self.temp.name, "hide")) as client:
+            self.assertEqual(client.get(url).status_code, 403)
+            response = client.get(url, headers=UI)
+            self.assertEqual(response.json()["limit"], 100)
+            item = response.json()["items"][0]
+            self.assertEqual(item["fields"]["seed"], "0")
+            self.assertIsNone(item["work_id"])
+            self.assertNotIn("raw", item)
+            self.assertEqual(client.get(original).content, raw)
+            self.assertEqual(client.get(original).headers["cache-control"], "no-store")
+            self.assertEqual(client.get(original, headers={"sec-fetch-site": "cross-site"}).status_code, 403)
+            fields = {**item["fields"], "title": "雾中", "favorite": True, "tags": ["蓝紫"]}
+            saved = client.post(f"{url}/{key}/save", headers=UI, json=fields).json()
+            self.assertEqual(saved["title"], "雾中")
+            self.assertEqual(saved["source"], "generated")
+            self.assertTrue(saved["favorite"])
+            self.assertEqual(client.get(url, headers=UI).json()["items"][0]["work_id"], saved["id"])
+            self.assertEqual(client.delete(f"{url}/{key}", headers=UI).status_code, 200)
+            self.assertEqual(client.get(original).status_code, 404)
+            self.assertEqual(client.get(url, headers=UI).json()["items"], [])
+            self.assertEqual(self.store.file(saved).read_bytes(), raw)
+
+    def test_history_archive_marks_open_preview_after_reload(self):
+        preview = {"images": [{"raw": png(), "seed": 11}], "metadata": {"positive_prompt": "cloud"}}
+        with patch("gallery.generator.generate", return_value=preview):
+            result = self.client.post("/local/generator/generate", headers=UI, json={"positive_prompt": "cloud"}).json()
+        key = result["previews"][0]["history_id"]
+        self.assertFalse(result["previews"][0]["archived"])
+        url = f"/local/generator/history/{key}"
+        saved = self.client.post(url + "/save", headers=UI, json={"title": "白云"}).json()
+        current = self.client.get("/local/generator/status", headers=UI).json()
+        self.assertTrue(current["previews"][0]["archived"])
+        self.client.delete(url, headers=UI)
+        current = self.client.get("/local/generator/status", headers=UI).json()
+        self.assertIsNone(current["previews"][0]["history_id"])
+        self.assertEqual(self.store.snapshot()["works"][0]["id"], saved["id"])
+
+    def test_history_prunes_oldest_files_without_reversing_a_batch(self):
+        with patch("gallery.history.LIMIT", 2):
+            old = history.record(self.store, [{"raw": png(), "seed": 42}], {})[0]
+            history.record(self.store, [{"raw": png(), "seed": n} for n in (9, 10)], {})
+        self.assertEqual([entry["fields"]["seed"] for entry in history.recent(self.store)], ["9", "10"])
+        self.assertFalse(list((self.store.path / "generation_history").glob(old["id"] + "*")))
+
+    def test_history_write_failure_preserves_preview_and_edited_save(self):
+        preview = {"images": [{"raw": png(), "seed": 8}], "metadata": {"positive_prompt": "fox"}}
+        with patch("gallery.generator.generate", return_value=preview) as send, \
+                patch("gallery.history.record", side_effect=OSError), self.assertLogs("gallery.server", level="WARNING"):
+            result = self.client.post("/local/generator/generate", headers=UI, json={"positive_prompt": "fox"}).json()
+            send.assert_called_once()
+        ticket = result["preview_id"]
+        self.assertIsNone(result["previews"][0]["history_id"])
+        self.assertEqual(self.client.get(f"/local/generator/previews/{ticket}", headers=UI).json(), preview["metadata"])
+        data = {"preview_id": ticket, "selected_indices": [0], "finish": False, "fields": {"title": " "}}
+        self.assertEqual(self.client.post("/local/generator/save", headers=UI, json=data).status_code, 422)
+        self.assertEqual(self.store.snapshot()["works"], [])
+        data["fields"] = {"title": "小狐狸", "positive_prompt": "red fox", "character_name": "阿橘"}
+        for _ in range(2):
+            work = self.client.post("/local/generator/save", headers=UI, json=data).json()["works"][0]
+            self.assertEqual(work["source"], "generated")
+            self.assertEqual(work["title"], "小狐狸")
+            self.assertEqual(work["positive_prompt"], "red fox")
+        self.assertEqual(len(self.store.snapshot()["works"]), 1)
 
     def test_library_only_backup_is_supported(self):
         self.store.save_personal_prompt({"name": "Pose", "kind": "pose", "positive_prompt": "looking back"})

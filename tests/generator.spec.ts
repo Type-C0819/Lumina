@@ -1,5 +1,57 @@
 import { test, expect } from '@playwright/test'
 
+test('提交响应丢失时只查本机状态，刷新工坊能取回同一批候选图', async ({ page }) => {
+  let requests = 0
+  let ready = false
+  await page.route('**/local/generator/config', (route) => route.fulfill({ json: {
+    base_url: 'https://images.example/v1', model: 'mock', protocol: 'openai', response_format: 'auto', api_key_configured: true,
+  } }))
+  await page.route('**/local/generator/generate', (route) => {
+    requests++
+    return route.abort('connectionreset')
+  })
+  await page.route('**/local/generator/status', (route) => route.fulfill({ json: !requests ? { state: 'idle' }
+    : ready ? { state: 'ready', preview_id: 'recovered', previews: [{ index: 0, seed: 47 }] }
+      : { state: 'running', elapsed: 12, received: 123 } }))
+  await page.route('**/local/image/generator-preview/recovered/0', (route) => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="50"/>',
+  }))
+  await page.goto('/')
+  await page.getByRole('button', { name: '生图工坊', exact: true }).click()
+  await page.getByLabel('主体正向词').fill('sunrise')
+  await page.getByRole('button', { name: '开始生成候选图' }).click()
+  await expect(page.locator('.studio-preview-empty')).toContainText('已收到 123 字节')
+  await expect(page.locator('.studio-generate')).toBeDisabled()
+  await page.reload()
+  await page.getByRole('button', { name: '生图工坊', exact: true }).click()
+  await expect(page.locator('.studio-preview-empty')).toContainText('已用 12 秒')
+  ready = true
+  await expect(page.getByRole('button', { name: '放大查看候选图 1' })).toBeVisible()
+  await expect(page.locator('.studio-preview-seed')).toContainText('47')
+  expect(requests).toBe(1)
+})
+
+test('已中断的任务保留错误，取消二次付费确认不会提交', async ({ page }) => {
+  let requests = 0
+  await page.route('**/local/generator/config', (route) => route.fulfill({ json: {
+    base_url: 'https://images.example/v1', model: 'mock', protocol: 'openai', response_format: 'auto', api_key_configured: true,
+  } }))
+  await page.route('**/local/generator/status', (route) => route.fulfill({ json: { state: 'failed', detail: '数据传输中断，已收到 512 字节' } }))
+  await page.route('**/local/generator/generate', (route) => { requests++; return route.abort() })
+  await page.goto('/')
+  await page.getByRole('button', { name: '生图工坊', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('已收到 512 字节')
+  await page.getByLabel('主体正向词').fill('sunrise')
+  const dialog = page.waitForEvent('dialog')
+  const click = page.getByRole('button', { name: '开始生成候选图' }).click()
+  const confirm = await dialog
+  expect(confirm.message()).toContain('扣费')
+  await confirm.dismiss()
+  await click
+  await expect(page.getByRole('alert')).toContainText('已收到 512 字节')
+  expect(requests).toBe(0)
+})
+
 test('生图工坊、我的词库与联动角色出现', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.goto('/')

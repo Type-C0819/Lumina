@@ -40,6 +40,10 @@ export type Draft = {
   style?: Style
   template?: Work
   prompts?: Partial<Pick<Fields, PromptField>>
+  generated?: {
+    items: { url: string; fields: Partial<Fields>; archive: (values: Fields) => Promise<Work> }[]
+    done: (works: Work[]) => void
+  }
 }
 type Entry = {
   key: string
@@ -51,6 +55,7 @@ type Entry = {
   loading?: boolean
   read?: boolean
   error?: string
+  archive?: (values: Fields) => Promise<Work>
 }
 const initial = (d: Draft): Entry => {
   const f = { ...blank, character_name: d.character || '' }
@@ -183,7 +188,11 @@ export function Editor({
 }) {
   const { snapshot, refresh, notify } = useGallery()
   const editing = !!draft.work
-  const [entries, set] = useState<Entry[]>(() => [initial(draft)])
+  const generated = !!draft.generated
+  const importing = !editing && !generated
+  const [entries, set] = useState<Entry[]>(() => draft.generated?.items.map(({ url, fields, archive }) => ({
+    key: url, url, archive, fields: { ...blank, ...fields, title: '' }, tagText: fields.tags?.join('，') || '',
+  })) ?? [initial(draft)])
   const [idx, select] = useState(0)
   const entry = entries[idx] || entries[0]
   const v = entry.fields
@@ -207,6 +216,7 @@ export function Editor({
   const busy = progress >= 0
   const pending = entries.some((e) => e.loading)
   const input = useRef<HTMLInputElement>(null)
+  const titleInput = useRef<HTMLInputElement>(null)
   const urls = useRef(new Set<string>())
   const body = useRef<HTMLDivElement>(null)
   const styles = snapshot.styles?.length ? snapshot.styles : groupStyles(snapshot.works.filter((w) => !w.deleted_at))
@@ -266,7 +276,7 @@ export function Editor({
     )
   }
   function add(files: File[]) {
-    if (busy || editing) return
+    if (busy || !importing) return
     const keep = entries.filter((e) => e.file)
     const valid = files
       .filter(
@@ -304,6 +314,7 @@ export function Editor({
     })()
   }
   useEffect(() => {
+    if (generated) titleInput.current?.focus()
     if (draft.files) add(draft.files)
     return () => {
       urls.current.forEach((u) => URL.revokeObjectURL(u))
@@ -312,7 +323,7 @@ export function Editor({
   }, [])
   useEffect(() => {
     function paste(e: ClipboardEvent) {
-      if (!editing && !lexTarget && e.clipboardData?.files.length) {
+      if (importing && !lexTarget && e.clipboardData?.files.length) {
         e.preventDefault()
         add(Array.from(e.clipboardData.files))
       }
@@ -324,11 +335,18 @@ export function Editor({
     if (!busy) dirty ? ask('exit') : close()
   }
   async function save() {
-    if (!editing && !entry.file) {
+    if (importing && !entry.file) {
       input.current?.click()
       return
     }
     if (busy || pending || checking) return
+    const missing = entries.findIndex((item) => !item.fields.title.trim())
+    if (generated && missing !== -1) {
+      select(missing)
+      titleInput.current?.focus()
+      notify(entries.length > 1 ? `请填写第 ${missing + 1} 张的作品标题，或使用「统一标题」` : '请填写作品标题')
+      return
+    }
     saving(0)
     const failed: Entry[] = []
     const added: Work[] = []
@@ -340,6 +358,8 @@ export function Editor({
         try {
           if (editing) {
             await api('change', { action: 'edit', ids: [draft.work!.id], fields, character_auto: false })
+          } else if (item.archive) {
+            added.push(await item.archive(fields))
           } else {
             const data = form(item.file!, fields)
             data.set('character_auto', 'false')
@@ -400,7 +420,7 @@ export function Editor({
         className="editor-body"
         ref={body}
         onDragOver={(e) => {
-          if (!editing) {
+          if (importing) {
             e.preventDefault()
             hover(true)
           }
@@ -430,7 +450,7 @@ export function Editor({
             <>
               <div className="file-preview">
                 <img src={entry.url} alt="预览" />
-                {!editing && !busy && (
+                {importing && !busy && (
                   <button
                     className="glass icon"
                     title="移除这张图片"
@@ -441,11 +461,11 @@ export function Editor({
                   </button>
                 )}
               </div>
-              {!editing && (
+              {(importing || entries.length > 1) && (
                 <div className="film">
-                  <button className="more" title="继续添加" onClick={() => input.current?.click()}>
+                  {importing && <button className="more" title="继续添加" onClick={() => input.current?.click()}>
                     <Plus />
-                  </button>
+                  </button>}
                   {entries.map((e, i) => (
                     <button
                       key={e.key}
@@ -456,13 +476,15 @@ export function Editor({
                         setPicker(false)
                       }}
                     >
-                      <img src={e.url} alt={e.file?.name} />
+                      <img src={e.url} alt={e.file?.name || `待保存图片 ${i + 1}`} />
                     </button>
                   ))}
                 </div>
               )}
               {entry.error ? (
                 <p className="error">{entry.error}</p>
+              ) : generated ? (
+                <p><Sparkles />已带入生成信息，请{entries.length > 1 ? '逐张填写或统一设置' : '填写'}作品标题</p>
               ) : entry.loading ? (
                 <p>
                   <LoaderCircle className="spin" />
@@ -509,10 +531,12 @@ export function Editor({
               </div>
               <input
                 id="work-title"
+                ref={titleInput}
+                required={generated}
                 maxLength={240}
                 value={v.title}
                 onChange={(e) => patch({ title: e.target.value })}
-                placeholder="给作品起个名字，留空使用文件名"
+                placeholder={generated ? '给这张图起个名字（必填）' : '给作品起个名字，留空使用文件名'}
               />
             </div>
             <div className="field character-field">

@@ -25,6 +25,7 @@ data/
 gallery.sqlite3*
 originals/
 thumbnails/
+generation_history/
 
 # Share the two prompt snapshots with invited collaborators in the private repository.
 /lexicon/*

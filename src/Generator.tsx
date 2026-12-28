@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { BookOpen, Check, CheckCircle2, ChevronDown, CircleAlert, Eye, EyeOff, ImagePlus, KeyRound, LoaderCircle, Minus, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, WandSparkles, X } from 'lucide-react'
-import { api, Modal, styleKey, type Fields, type Snapshot, type Style, useGallery } from './core'
+import { BookOpen, Check, CheckCircle2, ChevronDown, CircleAlert, Eye, EyeOff, History, ImagePlus, KeyRound, LoaderCircle, Minus, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, WandSparkles, X } from 'lucide-react'
+import { api, ImageActions, Modal, styleKey, type Fields, type Snapshot, type Style, type Work, useGallery } from './core'
+import type { Draft as EditorDraft } from './Editor'
+import { GenerationHistory } from './GenerationHistory'
 import { Lexicon, appendPrompts, type PromptField } from './Lexicon'
 
 type GeneratorConfig = { base_url: string; model: string; protocol: 'openai' | 'novelai'; response_format: 'auto' | 'b64_json' | 'url'; api_key_configured: boolean }
@@ -59,10 +61,14 @@ export function StylePresetForm({ style, close, saved }: { style?: Style; close:
 }
 
 type Choice = { value: string; label: string; detail?: string; meta?: string }
-type Preview = { index: number; seed?: number | string | null; selected: boolean }
+type Preview = { index: number; seed?: number | string | null; selected: boolean; history_id?: string | null; ext?: string; archived?: boolean }
+type PreviewResult = { preview_id: string; previews: Omit<Preview, 'selected'>[] }
+type Transfer = { state: 'running'; elapsed: number; received: number | null }
+type StudioStatus = { state: 'idle' } | Transfer | { state: 'failed'; detail: string } | ({ state: 'ready' } & PreviewResult)
 
-export function Generator({ snapshot, draft, goGallery }: { snapshot: Snapshot; draft?: Draft; goGallery: () => void }) {
-  const { refresh, notify } = useGallery()
+export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snapshot; draft?: Draft; goGallery: () => void; edit: (draft: EditorDraft) => void }) {
+  const { notify } = useGallery()
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [config, setConfig] = useState<GeneratorConfig>(emptyConfig)
   const [protocol, setProtocol] = useState<'openai' | 'novelai'>('openai')
   const [baseUrl, setBaseUrl] = useState('')
@@ -82,7 +88,11 @@ export function Generator({ snapshot, draft, goGallery }: { snapshot: Snapshot; 
   const [seed, setSeed] = useState('')
   const [steps, setSteps] = useState('28')
   const [scale, setScale] = useState('5')
-  const [busy, setBusy] = useState(false)
+  const [actionBusy, setBusy] = useState(false)
+  const [watch, setWatch] = useState<'recover' | 'submit' | null>('recover')
+  const [transfer, setTransfer] = useState<Transfer | null>(null)
+  const [generationError, setGenerationError] = useState('')
+  const busy = actionBusy || watch !== null
   const [previewId, setPreviewId] = useState('')
   const [previews, setPreviews] = useState<Preview[]>([])
   const [focusedPreviewIndex, setFocusedPreviewIndex] = useState<number | null>(null)
@@ -92,6 +102,45 @@ export function Generator({ snapshot, draft, goGallery }: { snapshot: Snapshot; 
   const [assets, setAssets] = useState<PromptAsset[]>([])
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [advanced, setAdvanced] = useState(false)
+
+  function showPreviews(result: PreviewResult) {
+    setPreviewId(result.preview_id)
+    setPreviews(result.previews.map((item) => ({ ...item, selected: !item.archived })))
+    setFocusedPreviewIndex(result.previews[0]?.index ?? null)
+    setGenerationError('')
+  }
+
+  // Only GET is repeated. While our POST is open it owns the final result;
+  // a reopened page (or a dropped POST response) can pick it up by status.
+  useEffect(() => {
+    if (!watch) return
+    let stopped = false
+    let timer: number
+    async function check() {
+      try {
+        const status = await api<StudioStatus>('generator/status')
+        if (stopped) return
+        if (status.state === 'running') {
+          setTransfer(status)
+        } else if (watch === 'recover') {
+          if (status.state === 'ready') showPreviews(status)
+          if (status.state === 'failed') setGenerationError(status.detail)
+          setWatch(null)
+          return
+        }
+      } catch {
+        if (stopped) return
+        if (watch === 'recover') {
+          setGenerationError('无法查询上次生图结果。请确认画廊服务仍在运行，然后重新打开工坊。')
+          setWatch(null)
+          return
+        }
+      }
+      timer = window.setTimeout(check, 2000)
+    }
+    timer = window.setTimeout(check, watch === 'submit' ? 1500 : 0)
+    return () => { stopped = true; window.clearTimeout(timer) }
+  }, [watch])
 
   useEffect(() => {
     api<GeneratorConfig>('generator/config').then((value) => {
@@ -173,41 +222,65 @@ export function Generator({ snapshot, draft, goGallery }: { snapshot: Snapshot; 
   async function generate() {
     if (busy || previews.length) return
     if (!config.api_key_configured || !model.trim()) { setSettingsOpen(true); return }
+    if (generationError && !window.confirm('上一次请求未取得候选图，但上游可能已经扣费。确定要发起新的付费请求吗？')) return
+    setGenerationError('')
+    setTransfer(null)
     setBusy(true)
+    let submitted = false
     try {
       if (apiKey || clearKey || protocol !== config.protocol || baseUrl !== config.base_url || model !== config.model) await saveConfig()
-      const result = await api<{ preview_id: string; previews: { index: number; seed?: number | string | null }[] }>('generator/generate', {
+      submitted = true
+      setWatch('submit')
+      const result = await api<PreviewResult>('generator/generate', {
         model, style_name: styleName, style_prompt: stylePrompt, positive_prompt: positive,
         negative_prompt: negative, character_name: character, size, n: count,
         seed, steps: steps ? Number(steps) : null, scale: scale ? Number(scale) : null,
       })
-      setPreviewId(result.preview_id)
-      setPreviews(result.previews.map((item) => ({ ...item, selected: true })))
-      setFocusedPreviewIndex(result.previews[0]?.index ?? null)
+      showPreviews(result)
+      setWatch(null)
       notify(`候选图已生成 · ${result.previews.length} 张尚未保存到画廊`)
-    } catch (error) { notify(error instanceof Error ? error.message : '生图请求失败；为避免重复扣费，本次没有自动重试') }
+    } catch (error) {
+      setGenerationError(error instanceof Error ? error.message : '未收到生图结果')
+      if (submitted) setWatch('recover')
+    }
     finally { setBusy(false) }
   }
   async function savePreviews() {
     if (!previewId || !previews.some((item) => item.selected) || busy) return
     setBusy(true)
     try {
-      const result = await api<{ works: unknown[] }>('generator/save', { preview_id: previewId, selected_indices: previews.filter((item) => item.selected).map((item) => item.index) })
-      await api(`generator/previews/${previewId}`, undefined, 'DELETE')
-      setPreviewId(''); setPreviews([]); setFocusedPreviewIndex(null); setLightboxOpen(false)
-      await refresh()
-      notify(`已将 ${result.works.length} 张选中候选图保存到画廊`)
+      // Read the original request, not the composer the user may have edited since.
+      const metadata = await api<Partial<Fields>>(`generator/previews/${previewId}`)
+      edit({ generated: {
+        items: previews.filter((p) => p.selected).map((p) => ({
+          url: `/local/image/generator-preview/${previewId}/${p.index}`,
+          fields: { ...metadata, seed: String(p.seed ?? metadata.seed ?? '') },
+          archive: async (fields) => {
+            const result = await api<{ works: Work[] }>('generator/save', {
+              preview_id: previewId, selected_indices: [p.index], fields, finish: false,
+            })
+            setPreviews((items) => items.map((item) => item.index === p.index ? { ...item, selected: false, archived: true } : item))
+            return result.works[0]
+          },
+        })),
+        done: () => {
+          // Never release the only copy of an unselected candidate if recording failed.
+          if (previews.some((p) => !p.selected && !p.archived && !p.history_id)) return
+          void releasePreviews(true)
+        },
+      } })
     } catch (error) { notify(error instanceof Error ? error.message : '保存候选图失败') }
     finally { setBusy(false) }
   }
-  async function discardPreviews() {
+  async function releasePreviews(saved = false) {
     if (!previewId || busy) return
+    if (!saved && previews.some((p) => !p.archived && !p.history_id) && !window.confirm('有候选图未保存在历史中，结束预览后将无法找回。确定结束吗？')) return
     setBusy(true)
     try {
       await api(`generator/previews/${previewId}`, undefined, 'DELETE')
       setPreviewId(''); setPreviews([]); setFocusedPreviewIndex(null); setLightboxOpen(false)
-      notify('候选图已丢弃，未写入画廊')
-    } catch (error) { notify(error instanceof Error ? error.message : '丢弃候选图失败') }
+      if (!saved) notify(allRecorded ? '已结束预览，可从生图历史找回' : '已结束预览')
+    } catch (error) { notify(error instanceof Error ? error.message : '结束预览失败') }
     finally { setBusy(false) }
   }
   function chooseStyle(value: string) {
@@ -237,6 +310,11 @@ export function Generator({ snapshot, draft, goGallery }: { snapshot: Snapshot; 
   const selectedCount = previews.filter((item) => item.selected).length
   const focusedPreview = previews.find((item) => item.index === focusedPreviewIndex) || previews[0]
   const focusedPosition = focusedPreview ? previews.findIndex((item) => item.index === focusedPreview.index) : -1
+  const allRecorded = previews.every((item) => !!item.history_id)
+  const previewActions = focusedPreview && <ImageActions
+    src={`/local/image/generator-preview/${previewId}/${focusedPreview.index}`}
+    filename={`Lumina-${previewId.slice(0, 8)}-${focusedPreview.index + 1}.${focusedPreview.ext || 'png'}`}
+  />
   const ready = config.api_key_configured && !!model.trim() && !clearKey
 
   useEffect(() => {
@@ -260,6 +338,7 @@ export function Generator({ snapshot, draft, goGallery }: { snapshot: Snapshot; 
         <div className="studio-brand"><span className="studio-mark"><WandSparkles /></span><div><span className="studio-eyebrow">LUMINA · CREATIVE STUDIO</span><h1>生图工坊</h1><p>把画风、角色与灵感编排成一张候选图。</p></div></div>
         <div className="studio-heading-actions">
           <button type="button" className={`studio-service-chip ${ready ? 'is-ready' : 'is-unready'}`} onClick={() => setSettingsOpen(true)}><span className="service-dot"/><span><b>{ready ? (protocol === 'novelai' ? 'NovelAI 中转已连接' : '图片服务已配置') : '连接图片服务'}</b><small>{ready ? model : '设置 API 地址与密钥'}</small></span><Settings2 /></button>
+          <button type="button" className="studio-gallery-link" onClick={() => setHistoryOpen(true)}><History/>生图历史</button>
           <button type="button" className="studio-gallery-link" onClick={goGallery}><ImagePlus/>打开画廊</button>
         </div>
       </header>
@@ -280,18 +359,56 @@ export function Generator({ snapshot, draft, goGallery }: { snapshot: Snapshot; 
         </section>
 
         <section className="studio-panel studio-preview-panel" ref={previewRef} aria-label="候选预览" aria-busy={busy}>
-          <div className="studio-preview-heading"><div><span className="studio-step">02 / PREVIEW</span><h2>产物预览 <span>{previews.length || (busy ? '…' : '—')}</span></h2><p>{previews.length ? '点主图放大查看；缩略图切换候选，勾选要留下的图片。' : busy ? '正在请求上游服务，候选图完成后会显示在这里。' : '生成结果会直接出现在这里，不必再滚到页面下方。'}</p></div>{previews.length > 0 && <div className="studio-preview-actions"><button type="button" className="studio-discard" disabled={busy} onClick={() => void discardPreviews()}><Trash2/>全部丢弃</button><button type="button" className="studio-save-selected" disabled={busy || selectedCount === 0} onClick={() => void savePreviews()}><CheckCircle2/>保存选中 · {selectedCount}</button></div>}</div>
+          <div className="studio-preview-heading">
+            <div><span className="studio-step">02 / PREVIEW</span><h2>产物预览 <span>{previews.length || (busy ? '…' : '—')}</span></h2>
+              <p>{previews.length ? (allRecorded ? '已记入生图历史，勾选后可填写标题并存入画廊。' : '部分图片未记入历史，请及时保存。') : busy ? '候选图完成后会显示在这里。' : '最近 100 张候选图自动保存在本机生图历史中。'}</p>
+            </div>
+            {previews.length > 0 && <div className="studio-preview-actions">
+              <button type="button" className="studio-discard" disabled={busy} onClick={() => void releasePreviews()}>结束预览</button>
+              <button type="button" className="studio-save-selected" disabled={busy || selectedCount === 0} onClick={() => void savePreviews()}><CheckCircle2/>保存选中 · {selectedCount}</button>
+            </div>}
+          </div>
           {focusedPreview && previewId ? <>
             <div className="studio-preview-stage">
+              {previewActions}
               <button type="button" className="studio-preview-image-trigger" onClick={() => setLightboxOpen(true)} aria-label={`放大查看候选图 ${focusedPosition + 1}`} title="点击放大查看">
                 <img src={`/local/image/generator-preview/${previewId}/${focusedPreview.index}`} alt={`候选图片 ${focusedPosition + 1}`}/>
                 <span className="studio-zoom-hint"><Eye/>点击放大查看</span>
               </button>
-              <button type="button" className={`studio-preview-select ${focusedPreview.selected ? 'is-selected' : ''}`} aria-pressed={focusedPreview.selected} aria-label={focusedPreview.selected ? '取消保留当前候选' : '保留当前候选'} onClick={() => togglePreview(focusedPreview.index)}>{focusedPreview.selected ? <Check/> : <Plus/>}<span>{focusedPreview.selected ? '已选中保存' : '不保存此图'}</span></button>
-              <span className="studio-preview-seed">{focusedPreview.seed ? `SEED · ${focusedPreview.seed}` : `候选 ${String(focusedPosition + 1).padStart(2, '0')}`}</span>
+              <button type="button" className={`studio-preview-select ${focusedPreview.selected ? 'is-selected' : ''}`}
+                disabled={focusedPreview.archived} aria-pressed={focusedPreview.selected}
+                aria-label={focusedPreview.archived ? '已入画廊' : focusedPreview.selected ? '取消保留当前候选' : '保留当前候选'}
+                onClick={() => togglePreview(focusedPreview.index)}>
+                {focusedPreview.selected || focusedPreview.archived ? <Check/> : <Plus/>}
+                <span>{focusedPreview.archived ? '已入画廊' : focusedPreview.selected ? '已选中保存' : '不保存此图'}</span>
+              </button>
+              <span className="studio-preview-seed">{focusedPreview.seed != null ? `SEED · ${focusedPreview.seed}` : `候选 ${String(focusedPosition + 1).padStart(2, '0')}`}</span>
             </div>
-            {previews.length > 1 && <div className="studio-preview-thumbs" aria-label="切换候选图片">{previews.map((item, i) => <div key={`${previewId}-${item.index}`} className={`studio-preview-thumb ${item.index === focusedPreview.index ? 'is-active' : ''} ${item.selected ? 'is-selected' : ''}`}><button type="button" className="studio-thumb-open" aria-label={`查看候选图 ${i + 1}`} aria-pressed={item.index === focusedPreview.index} onClick={() => setFocusedPreviewIndex(item.index)}><img src={`/local/image/generator-preview/${previewId}/${item.index}`} alt=""/><span>{String(i + 1).padStart(2, '0')}</span></button><button type="button" className="studio-thumb-select" aria-label={item.selected ? `取消保留候选图 ${i + 1}` : `保留候选图 ${i + 1}`} aria-pressed={item.selected} onClick={() => togglePreview(item.index)}>{item.selected ? <Check/> : <Plus/>}</button></div>)}</div>}
-          </> : <div className={`studio-preview-empty ${busy ? 'is-loading' : ''}`}>{busy ? <LoaderCircle className="spin"/> : <ImagePlus/>}<b>{busy ? '正在生成候选图' : '预览区已就绪'}</b><span>{busy ? '完成后会留在本机供你检查，不会自动保存进画廊。' : '填写左侧提示词并点击右侧「开始生成候选图」。'}</span></div>}
+            {previews.length > 1 && <div className="studio-preview-thumbs" aria-label="切换候选图片">
+              {previews.map((item, i) => <div key={`${previewId}-${item.index}`} className={`studio-preview-thumb ${item.index === focusedPreview.index ? 'is-active' : ''} ${item.selected ? 'is-selected' : ''}`}>
+                <button type="button" className="studio-thumb-open" aria-label={`查看候选图 ${i + 1}`} aria-pressed={item.index === focusedPreview.index} onClick={() => setFocusedPreviewIndex(item.index)}>
+                  <img src={`/local/image/generator-preview/${previewId}/${item.index}`} alt=""/><span>{String(i + 1).padStart(2, '0')}</span>
+                </button>
+                <button type="button" className="studio-thumb-select" disabled={item.archived}
+                  aria-label={item.archived ? '已入画廊' : item.selected ? `取消保留候选图 ${i + 1}` : `保留候选图 ${i + 1}`}
+                  aria-pressed={item.selected} onClick={() => togglePreview(item.index)}>
+                  {item.selected || item.archived ? <Check/> : <Plus/>}
+                </button>
+              </div>)}
+            </div>}
+          </> : busy ? (
+            <div className="studio-preview-empty is-loading" role="status">
+              <LoaderCircle className="spin"/>
+              <b>{transfer ? (transfer.received === null ? '等待图片服务响应' : '正在接收返回数据') : watch === 'recover' ? '正在查询上次任务' : '正在提交生图请求'}</b>
+              {transfer && <span>已用 {transfer.elapsed} 秒{transfer.received !== null && ` · 已收到 ${transfer.received.toLocaleString()} 字节`}</span>}
+              <span>请保持画廊服务运行。重新打开工坊可查看本次结果，不必再次提交。</span>
+            </div>
+          ) : generationError ? (
+            <div className="studio-preview-empty is-error" role="alert">
+              <CircleAlert/><b>未取得候选图</b><span>{generationError}</span>
+              <span>请先核对上游的请求和扣费记录，避免重复付费。</span>
+            </div>
+          ) : <div className="studio-preview-empty"><ImagePlus/><b>预览区已就绪</b><span>填写左侧提示词并点击右侧「开始生成候选图」。</span></div>}
         </section>
 
         <aside className="studio-panel studio-controls">
@@ -312,9 +429,18 @@ export function Generator({ snapshot, draft, goGallery }: { snapshot: Snapshot; 
         </aside>
       </div>
 
+      {historyOpen && <GenerationHistory previewId={previewId} edit={edit} close={() => setHistoryOpen(false)}
+        archived={(id) => setPreviews((items) => items.map((p) => p.history_id === id ? { ...p, selected: false, archived: true } : p))}
+        removed={(id) => setPreviews((items) => items.map((p) => p.history_id === id ? { ...p, history_id: null } : p))}
+        reuse={(fields) => {
+          setStyleName(fields.style_name || ''); setStylePrompt(fields.style_prompt || '')
+          setPositive(fields.positive_prompt || ''); setNegative(fields.negative_prompt || '')
+          setCharacter(fields.character_name || ''); setHistoryOpen(false)
+          notify('已带入提示词，未发起生图请求')
+        }} />}
       {lightboxOpen && focusedPreview && previewId && <Modal cls="studio-lightbox-backdrop" label={`放大预览候选图 ${focusedPosition + 1}`} close={() => setLightboxOpen(false)}>
         <section className="studio-lightbox">
-          <header><div><span className="studio-step">FULL-SIZE PREVIEW</span><b>候选图 {String(focusedPosition + 1).padStart(2, '0')} / {String(previews.length).padStart(2, '0')}</b>{focusedPreview.seed && <small>Seed {focusedPreview.seed}</small>}</div><button type="button" className="icon" aria-label="关闭放大预览" onClick={() => setLightboxOpen(false)}><X/></button></header>
+          <header><div><span className="studio-step">FULL-SIZE PREVIEW</span><b>候选图 {String(focusedPosition + 1).padStart(2, '0')} / {String(previews.length).padStart(2, '0')}</b>{focusedPreview.seed != null && <small>Seed {focusedPreview.seed}</small>}</div>{previewActions}<button type="button" className="icon" aria-label="关闭放大预览" onClick={() => setLightboxOpen(false)}><X/></button></header>
           <div className="studio-lightbox-image"><img src={`/local/image/generator-preview/${previewId}/${focusedPreview.index}`} alt={`放大查看候选图片 ${focusedPosition + 1}`}/></div>
           <footer>{previews.length > 1 ? <><button type="button" className="studio-lightbox-nav" onClick={() => moveFocusedPreview(-1)}>← 上一张</button><span>可用按钮切换 · {focusedPosition + 1} / {previews.length}</span><button type="button" className="studio-lightbox-nav" onClick={() => moveFocusedPreview(1)}>下一张 →</button></> : <span>ESC 或点击关闭按钮返回工坊</span>}</footer>
         </section>

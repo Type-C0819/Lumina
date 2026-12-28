@@ -24,6 +24,7 @@ import {
   Close,
   Confirm,
   CopyButton,
+  CopyImageButton,
   date,
   image,
   Like,
@@ -202,6 +203,7 @@ export function Viewer({
               {play ? <Pause /> : <Play />}
             </button>
           )}
+          <CopyImageButton src={image(w, 'original')} />
           <a
             className="icon"
             href={image(w, 'download')}

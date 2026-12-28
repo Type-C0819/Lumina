@@ -1,0 +1,321 @@
+.backdrop.generation-history .panel {
+  width: min(1120px, 94vw);
+  height: min(850px, 90dvh);
+  background: linear-gradient(135deg, #211f29, #181920 58%);
+}
+.generation-history .modal-top h2 svg {
+  color: var(--lav);
+  width: 21px;
+  height: 21px;
+}
+.history-tabs {
+  display: flex;
+  margin: 0 auto 0 12px;
+  background: #111118;
+  border-radius: 11px;
+  padding: 4px;
+  gap: 4px;
+}
+.history-tabs button {
+  padding: 7px 13px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.history-tabs button[aria-pressed='true'] {
+  color: #e5d8ff;
+  background: #bc9fff22;
+}
+.history-tabs small {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+.history-message {
+  display: flex;
+  gap: 12px;
+  color: var(--muted);
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  padding: 20px;
+}
+.history-body {
+  display: grid;
+  grid-template-columns: minmax(265px, 34%) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.history-rail {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #100f152e;
+  border-right: 1px solid var(--border);
+}
+.history-rail > p {
+  color: var(--muted);
+  padding: 18px 20px 13px;
+  font-size: 12px;
+}
+.history-grid {
+  display: grid;
+  overflow: auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 9px;
+  padding: 3px 18px 20px;
+}
+.history-grid button {
+  position: relative;
+  aspect-ratio: 4/5;
+  overflow: hidden;
+  background: #131319;
+  border-radius: 11px;
+}
+.history-grid button[aria-pressed='true'] {
+  outline: 2px solid var(--lav);
+  outline-offset: 1px;
+}
+.history-grid img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.78;
+  transition: opacity 0.15s;
+}
+.history-grid button:is(:hover, [aria-pressed='true']) img {
+  opacity: 1;
+}
+.history-grid button span {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: #e2d5ff;
+  background: #171322cc;
+}
+.history-grid button svg {
+  width: 13px;
+  height: 13px;
+}
+.history-detail {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  padding: 20px;
+}
+.history-art {
+  min-height: 0;
+  flex: 1;
+  background: #0f1015;
+  border-radius: 15px;
+  overflow: hidden;
+  position: relative;
+  border: 1px solid var(--border);
+}
+.history-art > button {
+  width: 100%;
+  height: 100%;
+  cursor: zoom-in;
+}
+.history-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.history-art > button svg {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  padding: 8px;
+  border-radius: 9px;
+  background: #11101bcc;
+}
+.studio-preview-stage > .image-actions,
+.history-art > .image-actions {
+  position: absolute;
+  z-index: 2;
+  right: 12px;
+  top: 12px;
+  padding: 2px;
+  background: #11101bc9;
+  backdrop-filter: blur(12px);
+  border: 1px solid #ffffff24;
+  border-radius: 11px;
+}
+.studio-lightbox > header > .image-actions {
+  margin-left: auto;
+}
+.studio-lightbox > header > b {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+  overflow: hidden;
+}
+.history-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.history-controls > div {
+  min-width: 0;
+  margin-right: auto;
+}
+.history-controls h3 {
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 16px;
+}
+.history-controls small,
+.history-info small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.history-controls button {
+  flex: none;
+  font-size: 12px;
+  padding-inline: 11px;
+}
+.history-controls svg,
+.history-saved svg {
+  width: 16px;
+  height: 16px;
+}
+.history-saved {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: #9cd6bc;
+  font-size: 12px;
+  flex: none;
+}
+.history-info {
+  max-height: min(170px, 23dvh);
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  padding: 12px 0 0;
+  overflow-wrap: anywhere;
+}
+.history-info > div {
+  display: grid;
+  grid-template-columns: 38px 1fr 32px;
+  gap: 8px;
+  align-items: start;
+  font-size: 12px;
+  line-height: 1.65;
+  padding-top: 8px;
+}
+.history-info b {
+  color: var(--lav);
+}
+.history-info p {
+  color: #d0ccd9;
+  white-space: pre-wrap;
+}
+.history-info .icon {
+  width: 28px;
+  height: 28px;
+  margin-top: -4px;
+}
+.history-info .icon svg {
+  width: 14px;
+}
+@media (max-width: 870px) {
+  .history-body {
+    grid-template-columns: 210px minmax(0, 1fr);
+  }
+  .history-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .history-controls {
+    flex-wrap: wrap;
+  }
+  .history-controls > div {
+    width: 100%;
+  }
+  .studio-heading {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 680px) {
+  .backdrop.generation-history .panel {
+    width: 100vw;
+    max-width: 100vw;
+    height: 96dvh;
+    max-height: 96dvh;
+  }
+  .generation-history .modal-top {
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    gap: 6px;
+  }
+  .history-tabs {
+    order: 3;
+    width: 100%;
+    margin: 0;
+  }
+  .history-tabs button {
+    flex: 1;
+    padding-inline: 4px;
+  }
+  .history-body {
+    display: flex;
+    flex-direction: column;
+  }
+  .history-rail {
+    border: none;
+    flex: none;
+  }
+  .history-rail > p {
+    font-size: 11px;
+    padding: 8px 14px 4px;
+  }
+  .history-grid {
+    display: flex;
+    padding: 4px 14px 8px;
+  }
+  .history-grid button {
+    height: clamp(54px, 9dvh, 84px);
+    flex: none;
+  }
+  .history-detail {
+    padding: 8px 14px 14px;
+    gap: 10px;
+    flex: 1;
+    overflow-y: auto;
+  }
+  .history-art {
+    min-height: 150px;
+  }
+  .history-info {
+    flex: none;
+    max-height: 17dvh;
+  }
+  .history-controls {
+    gap: 5px;
+  }
+  .history-controls button {
+    padding-inline: 8px;
+    font-size: 11px;
+  }
+  .studio-heading-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .studio-heading-actions .studio-service-chip {
+    grid-column: 1/-1;
+    max-width: 100%;
+  }
+  .studio-service-chip small {
+    width: 100%;
+  }
+}

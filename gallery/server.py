@@ -1,8 +1,10 @@
 import json
+import logging
 import os
 import secrets
 import sys
 import threading
+import time
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -16,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .characters import character_key, character_names, match_character
 from .images import MAX_BYTES, inspect_image
-from . import generator
+from . import generator, history
 from .lexicon import Lexicon, Lookup
 from .store import ROOT, Store, digest
 
@@ -67,6 +69,8 @@ class GeneratorConfigInput(BaseModel):
 class GeneratorSaveInput(BaseModel):
     preview_id: str = Field(min_length=24, max_length=64)
     selected_indices: list[int] = Field(min_length=1, max_length=4)
+    fields: dict | None = None
+    finish: bool = True
 
 
 class GeneratorInput(BaseModel):
@@ -89,8 +93,10 @@ def create_app(path=None, default_demo="auto"):
     app.state.store = db
     catalog = Lexicon()
     downloads: dict[str, Path] = {}
-    pending_generations: dict[str, dict] = {}
-    pending_lock = threading.RLock()
+    # The local studio has one review slot shared across tabs. Keep its state
+    # in the service, not the HTTP connection that initiated the paid request.
+    studio: dict = {}
+    pending_lock = threading.Lock()
     download_lock = threading.Lock()
 
     def release(ticket):
@@ -138,7 +144,7 @@ def create_app(path=None, default_demo="auto"):
         result.headers["Cache-Control"] = (
             "private, max-age=86400"
             if url.startswith(("/assets/", "/fonts/", "/local/image/"))
-            and not url.startswith("/local/image/generator-preview/")
+            and not url.startswith(("/local/image/generator-preview/", "/local/image/generator-history/"))
             else "no-store"
         )
         return result
@@ -226,61 +232,154 @@ def create_app(path=None, default_demo="auto"):
         protocol = str(body.get("protocol", ""))[:24] or None
         return await run_in_threadpool(generator.list_models, db, base, protocol)
 
-    @app.post("/local/generator/generate")
-    async def generate_image(data: GeneratorInput):
-        result = await run_in_threadpool(generator.generate, db, data.model_dump(), True)
-        preview_id = secrets.token_urlsafe(24)
-        entry = {**result, "created": __import__("time").monotonic(), "saved": {}}
+    def expire_studio():
+        if studio.get("state") in ("ready", "failed") and time.monotonic() - studio["created"] > 7200:
+            studio.clear()
+
+    def preview_info():
+        return {
+            "preview_id": studio["preview_id"],
+            "previews": [
+                {
+                    "index": i, "seed": image.get("seed"), "history_id": image.get("history_id"),
+                    "ext": generator.image_ext(image["raw"]), "archived": i in studio["saved"],
+                }
+                for i, image in enumerate(studio["images"])
+            ],
+            "submitted": True, "automatically_retried": False,
+        }
+
+    @app.get("/local/generator/status")
+    def generation_status():
         with pending_lock:
-            now = __import__("time").monotonic()
-            for key in [key for key, value in pending_generations.items() if now - value["created"] > 7200]:
-                pending_generations.pop(key, None)
-            pending_generations[preview_id] = entry
-            total = sum(sum(len(item["raw"]) for item in value["images"]) for value in pending_generations.values())
-            while total > 256 * 1024 * 1024 and len(pending_generations) > 1:
-                oldest = min(pending_generations, key=lambda key: pending_generations[key]["created"])
-                removed = pending_generations.pop(oldest)
-                total -= sum(len(item["raw"]) for item in removed["images"])
-        return {"preview_id": preview_id, "previews": [{"index": i, "seed": image.get("seed")} for i, image in enumerate(result["images"])], "submitted": True, "automatically_retried": False}
+            expire_studio()
+            state = studio.get("state", "idle")
+            if state == "ready":
+                return {"state": state, **preview_info()}
+            if state == "running":
+                return {"state": state, "elapsed": int(time.monotonic() - studio["created"]), "received": studio["received"]}
+            if state == "failed":
+                return {"state": state, "detail": studio["detail"]}
+            return {"state": state}
+
+    def report_received(received):
+        with pending_lock:
+            studio["received"] = received
+
+    @app.post("/local/generator/generate")
+    def generate_image(data: GeneratorInput):
+        # Run generation AND publication in the same worker, even if the
+        # initiating page disconnects before the upstream response arrives.
+        with pending_lock:
+            expire_studio()
+            if studio.get("state") in ("running", "ready"):
+                raise HTTPException(409, "已有生图任务或未处理的候选图，未重复提交")
+            studio.clear()
+            studio.update(state="running", created=time.monotonic(), received=None)
+        try:
+            result = generator.generate(db, data.model_dump(), preview_only=True, progress=report_received)
+        except Exception as error:
+            detail = error.detail if isinstance(error, HTTPException) else "处理生图结果失败；请求没有自动重试"
+            with pending_lock:
+                studio.update(state="failed", created=time.monotonic(), detail=detail)
+            if isinstance(error, HTTPException):
+                raise
+            raise HTTPException(502, detail) from error
+        # History is optional: a full disk must not throw away a paid result.
+        try:
+            entries = history.record(db, result["images"], result["metadata"])
+            for image, entry in zip(result["images"], entries):
+                image["history_id"] = entry["id"]
+        except Exception:
+            logging.getLogger(__name__).warning("Candidate history unavailable; keeping in-memory previews")
+        with pending_lock:
+            studio.update(result, state="ready", created=time.monotonic(), preview_id=secrets.token_urlsafe(24), saved={})
+            return preview_info()
+
+    def require_preview(preview_id):
+        expire_studio()
+        if studio.get("preview_id") != preview_id:
+            raise HTTPException(404, "候选图已失效或已处理，请刷新工坊查看当前任务")
+        return studio
+
+    @app.get("/local/generator/previews/{preview_id}")
+    def preview_fields(preview_id: str):
+        with pending_lock:
+            return require_preview(preview_id)["metadata"]
 
     @app.get("/local/image/generator-preview/{preview_id}/{index}")
     def generator_preview_image(preview_id: str, index: int):
         with pending_lock:
-            entry = pending_generations.get(preview_id)
-            if not entry or __import__("time").monotonic() - entry["created"] > 7200:
-                pending_generations.pop(preview_id, None)
-                raise HTTPException(404, "候选图已失效，请重新生成")
+            entry = require_preview(preview_id)
             if index < 0 or index >= len(entry["images"]):
                 raise HTTPException(404, "候选图不存在")
             raw = entry["images"][index]["raw"]
-        mime = "image/png" if raw.startswith(b"\x89PNG\r\n\x1a\n") else "image/webp" if raw.startswith(b"RIFF") and raw[8:12] == b"WEBP" else "image/jpeg"
+        ext = generator.image_ext(raw)
+        mime = "image/jpeg" if ext == "jpg" else "image/" + ext
         return Response(raw, media_type=mime, headers={"Cache-Control": "no-store"})
+
+    def archive_edited(raw, fields):
+        title = fields.get("title")
+        if not isinstance(title, str) or not title.strip():
+            raise HTTPException(422, "请填写作品标题")
+        return db.add(raw, title.strip() + "." + generator.image_ext(raw), fields, "generated", character_auto=False)
 
     @app.post("/local/generator/save")
     def save_generator_previews(data: GeneratorSaveInput):
         selected = sorted(set(data.selected_indices))
+        if data.fields is not None and len(selected) != 1:
+            raise HTTPException(422, "请逐张提交编辑后的作品资料")
         with pending_lock:
-            entry = pending_generations.get(data.preview_id)
-            if not entry or __import__("time").monotonic() - entry["created"] > 7200:
-                pending_generations.pop(data.preview_id, None)
-                raise HTTPException(404, "候选图已失效，请重新生成")
+            entry = require_preview(data.preview_id)
             if any(index < 0 or index >= len(entry["images"]) for index in selected):
                 raise HTTPException(422, "候选图序号无效")
             works = []
             for index in selected:
                 work = entry["saved"].get(index)
                 if work is None:
-                    work = generator.archive_images(db, entry["images"], entry["metadata"], [index])[0]
+                    if data.fields is not None:
+                        work = archive_edited(entry["images"][index]["raw"], data.fields)
+                    else:
+                        work = generator.archive_images(db, entry["images"], entry["metadata"], [index])[0]
                     entry["saved"][index] = work
                 works.append(work)
-            pending_generations.pop(data.preview_id, None)
+            if data.finish:
+                studio.clear()
         return {"works": works}
 
     @app.delete("/local/generator/previews/{preview_id}")
     def discard_generator_previews(preview_id: str):
         with pending_lock:
-            existed = pending_generations.pop(preview_id, None) is not None
+            existed = studio.get("preview_id") == preview_id
+            if existed:
+                studio.clear()
         return {"discarded": existed}
+
+    @app.get("/local/generator/history")
+    def generator_history():
+        return {"items": history.recent(db), "limit": history.LIMIT}
+
+    @app.get("/local/image/generator-history/{key}/{kind}")
+    def history_media(key: str, kind: Literal["thumb", "original"]):
+        return FileResponse(history.file(db, key, thumb=kind == "thumb"))
+
+    @app.post("/local/generator/history/{key}/save")
+    def archive_from_history(key: str, fields: dict):
+        work = archive_edited(history.file(db, key).read_bytes(), fields)
+        with pending_lock:
+            for index, image in enumerate(studio.get("images", [])):
+                if image.get("history_id") == key:
+                    studio["saved"][index] = work
+        return work
+
+    @app.delete("/local/generator/history/{key}")
+    def remove_history_item(key: str):
+        history.remove(db, key)
+        with pending_lock:
+            for image in studio.get("images", []):
+                if image.get("history_id") == key:
+                    image.pop("history_id")
+        return {"removed": True}
 
     @app.post("/local/lexicon/sync")
     def sync_lexicon():

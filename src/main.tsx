@@ -64,6 +64,7 @@ import './style.css'
 import './panels.css'
 import './albums.css'
 import './lexicon.css'
+import './history.css'
 
 const pages = [
   { title: '作品画廊', Icon: Images },
@@ -301,7 +302,8 @@ function App() {
     requestAnimationFrame(() => input.current?.focus())
   }
   useKey((e) => {
-    if (modal || (page === 3 && e.key.toLowerCase() !== 'n')) return
+    if (modal || document.querySelector('dialog[open]') || (page === 3 && e.key.toLowerCase() !== 'n')) return
+    if (e.target instanceof HTMLTextAreaElement) return
     if (e.key === 'Escape') {
       if (menu) {
         menuSet('')
@@ -332,7 +334,7 @@ function App() {
   })
   useEffect(() => {
     function paste(e: ClipboardEvent) {
-      if (!modal && e.clipboardData?.files.length) {
+      if (!modal && !document.querySelector('dialog[open]') && e.clipboardData?.files.length) {
         e.preventDefault()
         edit({ files: Array.from(e.clipboardData.files) })
       }
@@ -530,7 +532,7 @@ function App() {
                       }}
                     />
                   ) : page === 4 ? (
-                    <Generator snapshot={snapshot} draft={generationDraft} goGallery={() => go(0)} />
+                    <Generator snapshot={snapshot} draft={generationDraft} goGallery={() => go(0)} edit={edit} />
                   ) : (
                     <>
                       {hero && (
@@ -907,7 +909,9 @@ function App() {
                 draft={draft}
                 close={() => edit(null)}
                 saved={(added) => {
-                  if (!draft.work) {
+                  if (draft.generated) {
+                    draft.generated.done(added)
+                  } else if (!draft.work) {
                     viewSet(null)
                     if (draft.character && added.every((w) => characterOf(w) === draft.character)) {
                       setAlbum({ character: draft.character, all: true })

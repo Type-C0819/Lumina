@@ -4,6 +4,7 @@ import {
   characterOf,
   Close,
   CopyButton,
+  CopyImageButton,
   image,
   Like,
   Modal,
@@ -173,6 +174,9 @@ export function Album({
                     <small title={w.style_prompt || style}>{style}</small>
                   </span>
                 </button>
+                {!picking && (
+                  <CopyImageButton src={image(w, 'original')} />
+                )}
                 {!picking && (
                   <div className="variant-tools">
                     {w.style_prompt && <CopyButton text={w.style_prompt} title="复制风格提示词" />}

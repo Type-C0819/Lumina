@@ -115,6 +115,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS personal_prompts(id TEXT PRIMARY KEY, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS style_presets(id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS generation_history(id TEXT PRIMARY KEY, hash TEXT NOT NULL, payload TEXT NOT NULL);
             """)
             # Only fill missing settings: an existing gallery keeps the owner's choices.
             db.executemany(
