@@ -116,6 +116,30 @@ class PersonalAssetsTest(unittest.TestCase):
         self.assertNotIn("secret-token", stored)
         self.assertEqual(generator.config_of(self.store)["api_key"], "secret-token")
 
+    def test_profile_isolation_legacy_migration_and_unsaved_test(self):
+        home = {"base_url": "https://a.example/v1", "api_key": generator._protect_key("first-token"), "model": "a"}
+        self.store.set("generator_config", json.dumps(home))
+        first = generator.profiles(self.store)
+        self.assertEqual(first["active"], "default")
+        draft = {"profile_id": "new", "base_url": "https://b.example", "name": "B", "model": "b"}
+        with patch("gallery.generator.request", return_value=("application/json", b'{"data":[{"id":"b"}]}')) as send:
+            self.client.post("/local/generator/models", headers=UI, json=draft).raise_for_status()
+            self.assertEqual(send.call_args.args[1], "")
+            self.assertEqual(self.client.post("/local/generator/models", headers=UI, json={**draft, "profile_id": "default"}).status_code, 422)
+            self.assertEqual(send.call_count, 1)
+            draft["api_key"] = "second-token"
+            self.client.post("/local/generator/models", headers=UI, json=draft).raise_for_status()
+            self.assertEqual(send.call_args.args[1], "second-token")
+        self.assertEqual(first, generator.profiles(self.store))
+        saved = self.client.post("/local/generator/config", headers=UI, json=draft).json()
+        self.assertEqual(len(saved["profiles"]), 2)
+        self.assertNotIn("token", json.dumps(saved))
+        self.assertEqual(generator.config_of(self.store)["api_key"], "second-token")
+        self.client.post('/local/generator/profiles/default/activate', headers=UI).raise_for_status()
+        self.assertEqual(generator.config_of(self.store)["api_key"], "first-token")
+        self.client.delete('/local/generator/profiles/' + saved["active"], headers=UI).raise_for_status()
+        self.assertEqual(len(generator.profiles(self.store)["profiles"]), 1)
+
     def test_generation_saves_image_and_metadata_without_retry(self):
         generator.save_config(self.store, {"base_url": "https://images.example/v1", "model": "mock-model", "api_key": "secret"})
         response = {"data": [{"b64_json": base64.b64encode(png()).decode(), "seed": 12}]}

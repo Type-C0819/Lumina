@@ -59,6 +59,9 @@ class StyleInput(BaseModel):
 
 
 class GeneratorConfigInput(BaseModel):
+    profile_id: str = Field('', max_length=64)
+    name: str = Field('', max_length=80)
+    models: list[str] = Field(default_factory=list, max_length=1000)
     base_url: str = Field("", max_length=2000)
     model: str = Field("", max_length=256)
     api_key: str = Field("", max_length=4096)
@@ -75,6 +78,7 @@ class GeneratorSaveInput(BaseModel):
 
 
 class GeneratorInput(BaseModel):
+    profile_id: str = Field('', max_length=64)
     model: str = Field("", max_length=256)
     style_name: str = Field("", max_length=120)
     style_prompt: str = Field("", max_length=30000)
@@ -227,18 +231,25 @@ def create_app(path=None, default_demo="auto"):
 
     @app.get("/local/generator/config")
     def generator_config():
-        return generator.public_config(generator.config_of(db))
+        return generator.profiles(db)
 
     @app.post("/local/generator/config")
     def save_generator_config(data: GeneratorConfigInput):
         return generator.save_config(db, data.model_dump())
 
+    @app.post("/local/generator/profiles/{pid}/activate")
+    def activate_profile(pid: str):
+        return generator.update_profiles(db, 'activate', pid)
+
+    @app.delete("/local/generator/profiles/{pid}")
+    def remove_profile(pid: str):
+        return generator.update_profiles(db, 'remove', pid)
+
     @app.post("/local/generator/models")
-    async def generator_models(data: dict | None = None):
-        body = data or {}
-        base = str(body.get("base_url", ""))[:2000]
-        protocol = str(body.get("protocol", ""))[:24] or None
-        return await run_in_threadpool(generator.list_models, db, base, protocol)
+    def generator_models(data: GeneratorConfigInput | None = None):
+        if data is None or not data.model_fields_set:
+            return generator.list_models(db)
+        return generator.test_profile(db, data.model_dump())
 
     def expire_studio():
         if studio.get("state") in ("ready", "failed") and time.monotonic() - studio["created"] > 7200:

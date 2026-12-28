@@ -6,6 +6,7 @@ import io
 import json
 import re
 import time
+import uuid
 import zipfile
 import urllib.error
 import urllib.parse
@@ -226,19 +227,48 @@ def _unprotect_key(value):
         raise HTTPException(500, "已保存的 API Key 无法用当前 Windows 用户解密") from None
 
 
-def config_of(store):
-    try:
-        value = json.loads(store.setting("generator_config"))
-        if isinstance(value, dict):
-            value["api_key"] = _unprotect_key(str(value.get("api_key", "")))
-            return value
-        return {}
-    except (ValueError, TypeError):
-        return {}
+def _profiles(raw):
+    """Adapt legacy settings without re-encrypting keys or modifying the DB on read."""
+    value = json.loads(raw or '{}')
+    if 'profiles' in value:
+        return value
+    if 'protocol' not in value and 'nai.langbai.cc' in value.get('base_url', ''):
+        value['protocol'] = 'novelai'
+    return {'active': 'default', 'profiles': {'default': dict(value, name='默认服务')}}
 
 
-def save_config(store, data):
-    old = config_of(store)
+def _profile(group, profile_id=None):
+    key = profile_id or group['active']
+    if key not in group['profiles']:
+        raise HTTPException(409, '服务已删除，请重新选择')
+    return group['profiles'][key]
+
+
+def config_of(store, profile_id=None):
+    group = _profiles(store.setting('generator_config'))
+    cfg = _profile(group, profile_id)
+    return {**cfg, 'api_key': _unprotect_key(cfg.get('api_key', ''))}
+
+
+def public_config(config):
+    return {'base_url': config.get('base_url', ''), 'model': config.get('model', ''),
+            'protocol': config.get('protocol', 'openai'), 'response_format': config.get('response_format', 'auto'),
+            'api_key_configured': bool(config.get('api_key'))}
+
+
+def _summary(group):
+    profiles = [dict(public_config(cfg), id=key, name=cfg['name'], models=cfg.get('models', []))
+                for key, cfg in group['profiles'].items()]
+    return {**public_config(_profile(group)), 'active': group['active'], 'profiles': profiles}
+
+
+def profiles(store):
+    return _summary(_profiles(store.setting('generator_config')))
+
+
+def _draft(group, data):
+    pid = data.get('profile_id')
+    old = {} if pid == 'new' else _profile(group, pid)
     base = str(data.get("base_url", "")).strip()
     model = str(data.get("model", "")).strip()
     protocol = str(data.get("protocol", old.get("protocol", "openai")))
@@ -255,25 +285,63 @@ def save_config(store, data):
         raise HTTPException(422, "API Key 格式无效")
     if data.get("clear_key"):
         key = ""
-    elif not key:
-        key = old.get("api_key", "")
-    config = {"base_url": base, "model": model, "api_key": key, "protocol": protocol, "response_format": response_format}
-    stored = {**config, "api_key": _protect_key(key)}
-    store.set("generator_config", json.dumps(stored, ensure_ascii=False))
-    return public_config(config)
+    elif not key and old.get('api_key'):
+        if base.rstrip('/') != old.get('base_url', '').rstrip('/') or protocol != old.get('protocol', 'openai'):
+            raise HTTPException(422, '切换地址或协议后请重新输入密钥，或选择清除密钥')
+        key = _unprotect_key(old['api_key'])
+    return dict(base_url=base, model=model, api_key=key, protocol=protocol, response_format=response_format)
 
 
-def public_config(config):
-    return {"base_url": config.get("base_url", ""), "model": config.get("model", ""), "protocol": config.get("protocol", "openai"), "response_format": config.get("response_format", "auto"), "api_key_configured": bool(config.get("api_key"))}
+def update_profiles(store, action, pid=None, data=None):
+    with store.session(True) as db:
+        group = _profiles(db.execute("SELECT value FROM settings WHERE key='generator_config'").fetchone()[0])
+        items = group['profiles']
+        pid = pid or group['active']
+        if action == 'save':
+            draft = _draft(group, data)
+            if pid == 'new':
+                pid = uuid.uuid4().hex
+            old = items.get(pid, {})
+            name = (data.get('name') or old.get('name', '新服务')).strip()
+            if not name or any(p != pid and o['name'] == name for p, o in items.items()):
+                raise HTTPException(422, '服务名称不能为空或重复')
+            models = data.get('models') or []
+            items[pid] = dict(draft, api_key=_protect_key(draft['api_key']), name=name, models=models)
+            group['active'] = pid
+        else:
+            _profile(group, pid)
+            if action == 'remove':
+                del items[pid]
+                if not items:
+                    group = _profiles('{}')
+                elif group['active'] == pid:
+                    group['active'] = next(iter(items))
+            elif action == 'activate':
+                group['active'] = pid
+            else:
+                raise HTTPException(422, '未知服务操作')
+        db.execute("UPDATE settings SET value=? WHERE key='generator_config'", (json.dumps(group, ensure_ascii=False),))
+    return _summary(group)
 
 
-def list_models(store, base_url="", protocol=None):
-    cfg = config_of(store)
+def save_config(store, data):
+    return update_profiles(store, 'save', data.get('profile_id'), data)
+
+
+def test_profile(store, data):
+    draft = _draft(_profiles(store.setting('generator_config')), data)
+    return list_models(store, draft=draft)
+
+
+def list_models(store, base_url='', protocol=None, *, draft=None):
+    cfg = draft if draft is not None else config_of(store)
+    if base_url and base_url.rstrip('/') != cfg.get('base_url', '').rstrip('/'):
+        raise HTTPException(422, '地址变更时请重新输入密钥')
     base = str(base_url).strip() or cfg.get("base_url", "")
     key = cfg.get("api_key", "")
     protocol = str(protocol or cfg.get("protocol", "openai"))
     if not base:
-        raise HTTPException(422, "请先填写并保存 API 地址")
+        raise HTTPException(422, "请先填写 API 地址")
     url = novelai_endpoint(base, "models") if protocol == "novelai" else endpoint(base, "models")
     _, raw = request(url, key, timeout=20, maximum=4 * 1024 * 1024)
     try:
@@ -376,7 +444,7 @@ def archive_images(store, images, metadata, selected=None):
 
 
 def generate(store, data, preview_only=False, progress=None):
-    cfg = config_of(store)
+    cfg = config_of(store, data.get('profile_id'))
     protocol = str(cfg.get("protocol", "openai"))
     base = cfg.get("base_url", "")
     key = cfg.get("api_key", "")

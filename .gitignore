@@ -48,3 +48,6 @@ Lumina-*.zip
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local onboarding notes
+/docs/*新人协作*.md

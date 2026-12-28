@@ -5,10 +5,9 @@ import type { Draft as EditorDraft } from './Editor'
 import { GenerationHistory } from './GenerationHistory'
 import { Lexicon, appendPrompts, type PromptField } from './Lexicon'
 
-type GeneratorConfig = { base_url: string; model: string; protocol: 'openai' | 'novelai'; response_format: 'auto' | 'b64_json' | 'url'; api_key_configured: boolean }
+import {Services,emptyConfig,type GeneratorConfig} from './Services'
 type Draft = Partial<Fields> & { size?: string; steps?: string; scale?: string }
 type PromptAsset = { id: string; name: string; kind: string; positive_prompt: string; negative_prompt: string }
-const emptyConfig: GeneratorConfig = { base_url: '', model: '', protocol: 'openai', response_format: 'auto', api_key_configured: false }
 const label = (kind: string) => ({ character: '原创角色', pose: '姿势', action: '动作', scene: '场景', outfit: '服装', expression: '表情', prop: '道具', custom: '其他' })[kind] || kind
 
 export function suggestStyleName(prompt: string) {
@@ -70,14 +69,8 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
   const { notify } = useGallery()
   const [historyOpen, setHistoryOpen] = useState(false)
   const [config, setConfig] = useState<GeneratorConfig>(emptyConfig)
-  const [protocol, setProtocol] = useState<'openai' | 'novelai'>('openai')
-  const [baseUrl, setBaseUrl] = useState('')
-  const [apiKey, setApiKey] = useState('')
-  const [showKey, setShowKey] = useState(false)
-  const [clearKey, setClearKey] = useState(false)
-  const [model, setModel] = useState('')
-  const [models, setModels] = useState<string[]>([])
-  const [loadingModels, setLoadingModels] = useState(false)
+  const {model,protocol}=config
+  function updateService(next:GeneratorConfig){setConfig(next);if(next.protocol==='novelai'){setScale(x=>String(Math.min(10,Number(x)||5)));setSize(x=>x==='auto'?'1024x1024':x)}}
   const [styleName, setStyleName] = useState(draft?.style_name || '')
   const [stylePrompt, setStylePrompt] = useState(draft?.style_prompt || '')
   const [positive, setPositive] = useState('')
@@ -146,12 +139,7 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
 
   useEffect(() => {
     api<GeneratorConfig>('generator/config').then((value) => {
-      const inferred = value.base_url.toLowerCase().includes('nai.langbai.cc') ? 'novelai' : value.protocol || 'openai'
-      const nextProtocol = inferred as 'openai' | 'novelai'
-      setConfig({ ...value, protocol: nextProtocol })
-      setProtocol(nextProtocol)
-      setBaseUrl(value.base_url || (nextProtocol === 'novelai' ? 'https://nai.langbai.cc' : ''))
-      setModel(draft?.model || value.model)
+      updateService(value)
     }).catch((error) => notify(error instanceof Error ? error.message : '读取生图配置失败'))
     api<PromptAsset[]>('personal-prompts').then(setAssets).catch(() => {})
   }, [])
@@ -193,34 +181,12 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
       }
     })
   }, [styles])
-  const modelOptions = useMemo<Choice[]>(() => [...new Set([model, ...models].filter(Boolean))].map((value) => ({ value, label: value, detail: value.startsWith('nai-') ? 'NovelAI 模型' : '服务端模型' })), [model, models])
   const characterOptions = useMemo<Choice[]>(() => knownCharacters.map((value) => ({
     value,
     label: value,
     detail: assets.find((item) => item.kind === 'character' && item.name === value)?.positive_prompt || '来自画廊角色或我的词库',
   })), [knownCharacters, assets])
 
-  async function saveConfig(closeAfter = false) {
-    const value = await api<GeneratorConfig>('generator/config', {
-      base_url: baseUrl.trim(), model: model.trim(), protocol, api_key: apiKey,
-      clear_key: clearKey, response_format: config.response_format || 'auto',
-    })
-    setConfig(value); setApiKey(''); setClearKey(false)
-    if (closeAfter) setSettingsOpen(false)
-    return value
-  }
-  async function pullModels() {
-    if (loadingModels) return
-    setLoadingModels(true)
-    try {
-      const saved = await saveConfig()
-      const result = await api<{ models: string[] }>('generator/models', { base_url: baseUrl.trim(), protocol })
-      setModels(result.models)
-      if (!result.models.includes(model)) setModel(result.models[0] || saved.model)
-      notify(`连接成功 · 已读取 ${result.models.length} 个模型`)
-    } catch (error) { notify(error instanceof Error ? error.message : '连接失败，请检查服务类型、地址和 API Key') }
-    finally { setLoadingModels(false) }
-  }
   async function generate() {
     if (busy || previews.length) return
     if (!config.api_key_configured || !model.trim()) { setSettingsOpen(true); return }
@@ -230,11 +196,10 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
     setBusy(true)
     let submitted = false
     try {
-      if (apiKey || clearKey || protocol !== config.protocol || baseUrl !== config.base_url || model !== config.model) await saveConfig()
       submitted = true
       setWatch('submit')
       const result = await api<PreviewResult>('generator/generate', {
-        model, style_name: styleName, style_prompt: stylePrompt, positive_prompt: positive,
+        profile_id:config.active, model, style_name: styleName, style_prompt: stylePrompt, positive_prompt: positive,
         negative_prompt: negative, character_name: character, size, n: count,
         seed, steps: steps ? Number(steps) : null, scale: scale ? Number(scale) : null,
       })
@@ -306,12 +271,6 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
     else if (field === 'negative_prompt') setNegative((current) => appendPrompts(current, parts))
     else setPositive((current) => appendPrompts(current, parts))
   }
-  function changeProtocol(next: 'openai' | 'novelai') {
-    setProtocol(next); setModels([]); setModel('')
-    if (next === 'novelai' && (!baseUrl.trim() || baseUrl.includes('example.com'))) setBaseUrl('https://nai.langbai.cc')
-    if (next === 'novelai') setScale((value) => String(Math.min(10, Number(value) || 5)))
-    if (next === 'openai' && baseUrl === 'https://nai.langbai.cc') setBaseUrl('')
-  }
   const selectedKey = styleKey({ prompt: stylePrompt, negative_prompt: negative })
   const selectedStyleId = styles.findIndex((item) => item.name === styleName && styleKey(item) === selectedKey)
   const selectedStyleValue = selectedStyleId >= 0 ? (styles[selectedStyleId].id || `style-${selectedStyleId}`) : ''
@@ -323,7 +282,7 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
     src={`/local/image/generator-preview/${previewId}/${focusedPreview.index}`}
     filename={`Lumina-${previewId.slice(0, 8)}-${focusedPreview.index + 1}.${focusedPreview.ext || 'png'}`}
   />
-  const ready = config.api_key_configured && !!model.trim() && !clearKey
+  const ready = config.api_key_configured && !!model.trim()
 
   useEffect(() => {
     if (previews.length && window.matchMedia('(max-width: 1240px)').matches) {
@@ -455,20 +414,7 @@ export function Generator({ snapshot, draft, goGallery, edit }: { snapshot: Snap
           <footer>{previews.length > 1 ? <><button type="button" className="studio-lightbox-nav" onClick={() => moveFocusedPreview(-1)}>← 上一张</button><span>可用按钮切换 · {focusedPosition + 1} / {previews.length}</span><button type="button" className="studio-lightbox-nav" onClick={() => moveFocusedPreview(1)}>下一张 →</button></> : <span>ESC 或点击关闭按钮返回工坊</span>}</footer>
         </section>
       </Modal>}
-      {settingsOpen && <Modal cls="studio-config-backdrop" label="配置图片服务" close={() => setSettingsOpen(false)}>
-        <section className="studio-config-drawer">
-          <header className="studio-config-head"><div><span className="studio-step">SERVICE CONNECTION</span><h2>图片服务</h2><p>连接你自己的服务。密钥仅保存在这台电脑上。</p></div><button type="button" className="icon" aria-label="关闭" onClick={() => setSettingsOpen(false)}><X/></button></header>
-          <div className="studio-provider-switch"><button type="button" className={protocol === 'novelai' ? 'active' : ''} onClick={() => changeProtocol('novelai')}><span className="provider-logo">N</span><span><b>NovelAI 中转</b><small>Langbai / 原生 NovelAI 协议</small></span>{protocol === 'novelai' && <Check/>}</button><button type="button" className={protocol === 'openai' ? 'active' : ''} onClick={() => changeProtocol('openai')}><span className="provider-logo openai-logo">◎</span><span><b>OpenAI 兼容</b><small>图片生成兼容接口</small></span>{protocol === 'openai' && <Check/>}</button></div>
-          <div className="studio-config-fields"><label>服务地址<div className="studio-input-shell"><input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={protocol === 'novelai' ? 'https://nai.langbai.cc' : 'https://your-provider.example/v1'} spellCheck={false}/></div><small>{protocol === 'novelai' ? 'Langbai 默认地址已填入；模型使用 /v1/models，生图使用 NovelAI 原生接口。' : '填写服务提供方给出的 OpenAI 兼容 API 根地址。'}</small></label>
-            <label>API Key<div className="studio-secret-row"><span><KeyRound/><input type={showKey ? 'text' : 'password'} value={apiKey} onChange={(e) => { setApiKey(e.target.value); setClearKey(false) }} placeholder={config.api_key_configured ? '已安全保存 · 留空则沿用' : '粘贴 API Key'} autoComplete="new-password" spellCheck={false}/></span><button type="button" aria-label={showKey ? '隐藏 API Key' : '显示 API Key'} onClick={() => setShowKey((value) => !value)}>{showKey ? <EyeOff/> : <Eye/>}</button></div><small>Windows 当前账户 DPAPI 加密；配置读取接口不会返回密钥。</small></label>
-            {models.length > 0 && <SearchPicker label="选择模型" value={model} valueLabel={model || '选择服务端模型'} options={modelOptions} emptyLabel="不使用模型" placeholder="搜索模型，或在下面输入自定义 ID…" onChange={setModel} allowCustom/>}
-            {models.length === 0 && <label>模型 ID<input value={model} onChange={(e) => setModel(e.target.value)} placeholder="拉取模型后选择，或手动输入模型 ID"/></label>}
-          </div>
-          <label className="studio-clear-key"><input type="checkbox" checked={clearKey} onChange={(e) => { setClearKey(e.target.checked); if (e.target.checked) setApiKey('') }}/>清除这台电脑上保存的 Key</label>
-          <div className="studio-config-actions"><button type="button" className="studio-test-service" disabled={loadingModels} onClick={() => void pullModels()}>{loadingModels ? <LoaderCircle className="spin"/> : <RefreshCw/>}{loadingModels ? '正在连接…' : '保存并测试连接'}</button><button type="button" className="studio-config-save" onClick={() => void saveConfig(true).then(() => notify('服务配置已加密保存')).catch((error) => notify(error.message))}><Check/>保存配置</button></div>
-          <div className="studio-config-safety"><ShieldCheck/><span>图片只在你确认「保存选中」后进入画廊。生图请求不会自动重试。</span></div>
-        </section>
-      </Modal>}
+      {settingsOpen && <Services config={config} update={updateService} close={()=>setSettingsOpen(false)}/>}
       {picker && <Modal cls="dict-picker" label="提示词典" close={() => setPicker(null)}><Lexicon target={picker} close={() => setPicker(null)} apply={addPrompt}/></Modal>}
     </section>
   )
