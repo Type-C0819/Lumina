@@ -1,4 +1,4 @@
-"""Local launch script. The packaged Windows build provides a tray menu."""
+"""Windows desktop entry point, with opt-in browser, headless and MCP modes."""
 
 import json
 import os
@@ -39,7 +39,7 @@ def launch():
         time.sleep(0.18)
 
 
-def desktop(server, data):
+def browser_tray(server, data):
     import pystray
     from PIL import Image
 
@@ -71,30 +71,9 @@ def desktop(server, data):
         icon.stop()
 
 
-def main():
-    if "--mcp" in sys.argv:
-        from gallery.mcp_stdio import serve
-
-        serve(os.getenv("LUMINA_DATA") or HOME / "data")
-        return
-    if not (ROOT / "dist/index.html").is_file():
-        raise RuntimeError("Missing dist: run npm ci && npm run build")
-    headless = "--no-browser" in sys.argv
-    if running():
-        if not headless and "--tray" not in sys.argv:
-            launch()
-        return
-    with socket.socket() as s:
-        try:
-            s.bind(("127.0.0.1", PORT))
-        except OSError as e:
-            raise RuntimeError(f"本机端口 {PORT} 已被占用，请稍后重试。") from e
-    # A fresh install of the packaged app opens as an empty gallery. Built-in
-    # examples stay available as an opt-in under Settings → 画廊偏好 → 内置示例.
-    first_run_demo = os.getenv("LUMINA_DEFAULT_DEMO") or "hide" if FROZEN else "auto"
-    app = create_app(
-        os.getenv("LUMINA_DATA") or HOME / "data", default_demo=first_run_demo
-    )
+def make_server(data):
+    first_run_demo = os.getenv("LUMINA_DEFAULT_DEMO") or ("hide" if FROZEN else "auto")
+    app = create_app(data, default_demo=first_run_demo)
     config = uvicorn.Config(
         app,
         host="127.0.0.1",
@@ -107,9 +86,36 @@ def main():
         ws="none",
         lifespan="on",
     )
-    server = uvicorn.Server(config)
+    return uvicorn.Server(config)
+
+
+def main():
+    data = Path(os.getenv("LUMINA_DATA") or HOME / "data").resolve()
+    if "--mcp" in sys.argv:
+        from gallery.mcp_stdio import serve
+
+        serve(data)
+        return
+    if not (ROOT / "dist/index.html").is_file():
+        raise RuntimeError("Missing dist: run npm ci && npm run build")
+    headless = "--no-browser" in sys.argv
+    if sys.platform == "win32" and not headless and "--browser" not in sys.argv:
+        from gallery.desktop import run_desktop
+
+        run_desktop(make_server, data, PORT, hidden="--tray" in sys.argv)
+        return
+    if running():
+        if not headless and "--tray" not in sys.argv:
+            launch()
+        return
+    with socket.socket() as s:
+        try:
+            s.bind(("127.0.0.1", PORT))
+        except OSError as e:
+            raise RuntimeError(f"本机端口 {PORT} 已被占用，请稍后重试。") from e
+    server = make_server(data)
     if FROZEN and not headless:
-        desktop(server, app.state.store.path)
+        browser_tray(server, data)
     else:
         print(
             f"Lumina   {URL}\nCtrl+C 退出画廊服务。使用机器人时请保持本窗口运行。",

@@ -316,7 +316,7 @@ export function Preferences({
                 onClick={() =>
                   task(async () => {
                     await backup()
-                    notify('备份已交给浏览器下载')
+                    notify('已请求保存备份，请确认保存位置')
                   })
                 }
               >

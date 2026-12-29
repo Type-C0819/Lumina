@@ -251,6 +251,7 @@ class PersonalAssetsTest(unittest.TestCase):
                 self.assertTrue(started.wait(3))
                 running = self.client.get(status, headers=UI).json()
                 self.assertEqual((running["state"], running["received"]), ("running", 123))
+                self.assertEqual(self.app.state.prepare_desktop_exit(), "running")
                 self.assertEqual(submit().status_code, 409)
             finally:
                 finish.set()
@@ -383,6 +384,7 @@ class PersonalAssetsTest(unittest.TestCase):
             send.assert_called_once()
         ticket = result["preview_id"]
         self.assertIsNone(result["previews"][0]["history_id"])
+        self.assertEqual(self.app.state.prepare_desktop_exit(), "unsaved")
         self.assertEqual(self.client.get(f"/local/generator/previews/{ticket}", headers=UI).json(), preview["metadata"])
         data = {"preview_id": ticket, "selected_indices": [0], "finish": False, "fields": {"title": " "}}
         self.assertEqual(self.client.post("/local/generator/save", headers=UI, json=data).status_code, 422)
@@ -406,6 +408,13 @@ class PersonalAssetsTest(unittest.TestCase):
         self.assertEqual(result["added"], 0)
         self.assertEqual(restored.personal_prompts()[0]["name"], "Pose")
         self.assertEqual(restored.personal_prompts()[0]["slot"], "negative_prompt")
+
+    def test_desktop_exit_blocks_late_paid_submissions(self):
+        self.assertIsNone(self.app.state.prepare_desktop_exit())
+        with patch("gallery.generator.generate") as send:
+            result = self.client.post("/local/generator/generate", headers=UI, json={"positive_prompt": "test"})
+            self.assertEqual(result.status_code, 503)
+            send.assert_not_called()
 
     def test_full_backup_preserves_personal_library_and_paired_styles(self):
         image = png()

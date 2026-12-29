@@ -115,6 +115,24 @@ def create_app(path=None, default_demo="auto"):
     studio: dict = {}
     pending_lock = threading.Lock()
     download_lock = threading.Lock()
+    shutting_down = False
+
+    def prepare_desktop_exit():
+        """Do not abandon a paid request or the only copy of its result."""
+        nonlocal shutting_down
+        with pending_lock:
+            if studio.get("state") == "running":
+                return "running"
+            if studio.get("state") == "ready" and any(
+                i not in studio["saved"] and not image.get("history_id")
+                for i, image in enumerate(studio["images"])
+            ):
+                return "unsaved"
+            # Serialize the decision with new submissions from other windows.
+            shutting_down = True
+            return None
+
+    app.state.prepare_desktop_exit = prepare_desktop_exit
 
     def release(ticket):
         with download_lock:
@@ -323,6 +341,8 @@ def create_app(path=None, default_demo="auto"):
         # Run generation AND publication in the same worker, even if the
         # initiating page disconnects before the upstream response arrives.
         with pending_lock:
+            if shutting_down:
+                raise HTTPException(503, "画廊正在退出，未提交生图请求")
             expire_studio()
             if studio.get("state") == "running":
                 raise HTTPException(409, "已有生图任务，未重复提交")

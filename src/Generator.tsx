@@ -1099,7 +1099,7 @@ export function Generator({
                     if (document.fullscreenElement) await document.exitFullscreen()
                     else await section?.requestFullscreen()
                   } catch {
-                    notify('浏览器不支持全屏，请使用上方缩放按钮')
+                    notify('无法进入全屏，请使用上方缩放按钮')
                   }
                 }}
               >

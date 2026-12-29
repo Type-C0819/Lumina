@@ -250,7 +250,7 @@ export function CopyImageButton({ src, cls = '' }: { src: string; cls?: string }
   async function copy() {
     if (busy) return
     if (!navigator.clipboard?.write || !window.ClipboardItem) {
-      notify('此浏览器不支持复制图片，请下载原图或使用右键复制')
+      notify('当前环境不支持复制图片，请下载原图')
       return
     }
     setBusy(true)
