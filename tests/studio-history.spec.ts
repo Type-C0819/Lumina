@@ -174,6 +174,7 @@ test('工坊记录、编辑入库、下载与复制原尺寸图片', async ({ pa
     await button('保存 2 幅').click()
     await expect(editor).toBeVisible()
     await editor.getByLabel('作品标题').fill('历史测试 A')
+    await editor.getByLabel('风格提示词', { exact: true }).fill('soft brushwork')
     await editor.getByLabel('角色名', { exact: true }).fill('秋岚')
     await editor.getByRole('button', { name: '待保存图片 2' }).click()
     await editor.getByLabel('作品标题').fill('历史测试 B')
@@ -213,9 +214,20 @@ test('工坊记录、编辑入库、下载与复制原尺寸图片', async ({ pa
     )
     await button('作品画廊').click()
     const tile = page.locator('.tile').filter({ hasText: '历史测试 A' }).first()
-    await tile.hover()
-    await tile.getByRole('button', { name: '复制图片' }).click()
-    await expect(page.locator('html')).toHaveAttribute('data-copied', `image/png:${w}x${h}`)
+    const copy = tile.getByRole('button', { name: '复制图片' })
+    for (const width of [390, 1380]) {
+      await page.setViewportSize({ width, height: 880 })
+      await tile.hover()
+      await expect(tile.getByRole('button', { name: '复制风格提示词' })).toHaveCount(0)
+      const card = (await tile.boundingBox())!
+      const icon = (await copy.boundingBox())!
+      expect(icon.x).toBeGreaterThan(card.x + card.width / 2)
+      expect(icon.y).toBeGreaterThan(card.y + card.height / 2)
+      await page.evaluate(() => delete document.documentElement.dataset.copied)
+      await copy.click()
+      await expect(page.locator('html')).toHaveAttribute('data-copied', `image/png:${w}x${h}`)
+      await expect(page.locator('.viewer')).not.toBeVisible()
+    }
     await tile.locator('.picture').click()
     await page.evaluate(() => delete document.documentElement.dataset.copied)
     await page.locator('.viewer .image-copy').click()

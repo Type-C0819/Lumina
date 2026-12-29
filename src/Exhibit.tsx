@@ -217,9 +217,6 @@ function Tile({
         <>
           <Like work={work} cls="tile-like" />
           <CopyImageButton src={image(work, 'original')} />
-          {work.style_prompt && (
-            <CopyButton cls="icon tile-copy" title="复制风格提示词" text={work.style_prompt} />
-          )}
         </>
       )}
     </article>

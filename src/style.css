@@ -799,12 +799,13 @@ main {
   background: #161521af;
   transform: scale(1.08);
 }
-.tile .tile-copy {
+.tile .image-copy {
   top: auto;
   bottom: 14px;
-  background: #ffffff23;
+  z-index: 2; /* Keep the button above the full-width caption. */
+  background: #14121c80;
 }
-.tile .image-copy, .variant > .image-copy {
+.variant > .image-copy {
   position: absolute;
   left: 10px;
   top: 10px;
@@ -818,7 +819,9 @@ main {
 }
 .variant > .image-copy { opacity: 0; }
 .variant:is(:hover, :focus-within) > .image-copy { opacity: 1; }
-@media (hover: none) { .variant > .image-copy { opacity: 1; } }
+@media (hover: none) {
+  .tile .image-copy, .variant > .image-copy { opacity: 1; }
+}
 .image-actions { display: inline-flex; align-items: center; gap: 3px; flex: none; }
 .image-actions .icon { width: 33px; height: 33px; color: #eee9f8; border-radius: 8px; }
 .image-actions .icon:hover { background: #ffffff1c; color: white; }
@@ -1523,15 +1526,15 @@ main {
   .wall {
     --gap: 10px;
   }
-  .tile .image-copy { left: 8px; right: auto; }
   .tile .icon {
     top: 8px;
     right: 8px;
     width: 29px;
     height: 29px;
   }
-  .tile .tile-copy {
-    display: none;
+  .tile .image-copy {
+    top: auto;
+    bottom: 8px;
   }
   .tile .icon svg {
     width: 15px;
