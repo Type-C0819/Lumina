@@ -67,6 +67,14 @@ class LexiconTest(unittest.TestCase):
     def search(self, **query):
         return self.catalog.search(Lookup(**query))
 
+    def test_prompt_lookup_uses_exact_tags_and_does_not_build_missing_catalogue(self):
+        tags = {"fictional hero", "artist a", "blue eyes", "artist"}
+        self.assertEqual(self.catalog.prompt_kinds(tags), {})
+        self.assertFalse(self.catalog.path.exists())
+        self.catalog.sync()
+        self.assertEqual(self.catalog.prompt_kinds(tags, work_mode=True),
+                         {"fictional hero": "character", "artist a": "artist"})
+
     def test_work_mode_applies_before_paging_and_preserves_bookmarks(self):
         books = self.search(kind="book")["items"]
         saved = [item["uid"] for item in books]

@@ -65,9 +65,15 @@ def metadata(img):
             return _comfy(json.loads(info["prompt"]))
         if info.get("Comment"):
             data = json.loads(info["Comment"])
+
+            def base_caption(key):
+                block = data.get(key)
+                caption = block.get("caption") if isinstance(block, dict) else None
+                return caption.get("base_caption", "") if isinstance(caption, dict) else ""
+
             return {
-                "positive_prompt": data.get("prompt", info.get("Description", "")),
-                "negative_prompt": data.get("uc", ""),
+                "positive_prompt": data.get("prompt") or base_caption("v4_prompt") or info.get("Description", ""),
+                "negative_prompt": data.get("uc", base_caption("v4_negative_prompt")),
                 "seed": str(data.get("seed", "")),
                 "model": info.get("Source", ""),
                 "params": ", ".join(

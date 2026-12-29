@@ -1,0 +1,125 @@
+.split-status,
+.split-status > span,
+.split-legend,
+.split-range {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.split-status {
+  background: var(--tint);
+  color: var(--lav);
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.split-status > span {
+  margin-right: auto;
+  gap: 7px;
+}
+.split-status .link {
+  font-size: 12px;
+  gap: 4px;
+}
+.split-status svg,
+.split-legend svg {
+  width: 15px;
+  height: 15px;
+}
+.split-dialog .panel {
+  width: 710px;
+}
+.split-body {
+  padding: 20px 24px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+}
+.split-body p,
+.split-range {
+  color: var(--muted);
+  line-height: 1.6;
+  font-size: 13px;
+}
+.split-legend {
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.split-legend span {
+  padding: 5px 9px;
+  border-radius: 7px;
+}
+.split-legend .link {
+  margin-left: auto;
+}
+.split-body .is-style {
+  color: #d2bdff;
+  background: #ad84ff1a;
+}
+.split-body .is-subject {
+  color: #a0d9ef;
+  background: #6ccff71a;
+}
+.split-source {
+  padding: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 2;
+  background: var(--input);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-height: 100px;
+  max-height: 45dvh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.split-block {
+  cursor: pointer;
+  padding: 4px 0;
+}
+.split-block:hover {
+  background: #ffffff1f;
+}
+.split-marker {
+  border-left: 3px solid #fff;
+  border-radius: 2px;
+  padding: 4px 0;
+  scroll-margin: 60px;
+}
+.split-range input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--lav);
+}
+.split-range span {
+  font-variant-numeric: tabular-nums;
+}
+.split-dialog .modal-foot .link {
+  margin-right: auto;
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .split-body {
+    flex: 1;
+    padding: 16px;
+  }
+  .split-source {
+    flex: 1;
+    max-height: none;
+  }
+  .split-legend {
+    gap: 6px;
+    font-size: 12px;
+  }
+}
+.fields .recheck {
+  margin-left: auto;
+  margin-right: 12px;
+}
+.duplicate-style {
+  color: #f2c591;
+}

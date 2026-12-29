@@ -333,6 +333,31 @@ class Lexicon:
         except (sqlite3.Error, ValueError, TypeError) as exc:
             raise HTTPException(503, "无法读取本地词典，请重新同步") from exc
 
+    def prompt_kinds(self, words, work_mode=False):
+        """Optional exact lookups via the existing UID index, without a catalogue rebuild."""
+        if not self.path.is_file():
+            return {}
+        tags = {"d:" + w.replace(" ", "_"): w for w in words if 1 <= len(w) <= 150}
+        ids = list(tags)
+        result = {}
+        try:
+            with self.reader() as db:
+                for start in range(0, len(ids), 500):
+                    chunk = ids[start:start + 500]
+                    placeholders = ",".join("?" for _ in chunk)
+                    for row in db.execute(
+                        f"SELECT uid, kind, adult, words FROM entries JOIN terms USING(id) "
+                        f"WHERE uid IN ({placeholders})", chunk,
+                    ):
+                        if row["kind"] not in ("artist", "character"):
+                            continue
+                        if work_mode and (row["adult"] or ADULT_TEXT.search(row["words"])):
+                            continue
+                        result[tags[row["uid"]]] = row["kind"]
+        except (HTTPException, OSError):
+            return {}
+        return result
+
     def _filtered(self, db):
         # Called under the reader lock. Keep old and embedded read-only catalogues
         # usable without a schema migration. Scan once, not on every keystroke.

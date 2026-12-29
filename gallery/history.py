@@ -59,14 +59,15 @@ def record(store, images, metadata):
     return entries
 
 
-def _visible(db, key=None):
+def _visible(db, key=None, fingerprint=None):
     # An archived candidate can acquire an NSFW tag later. Match the original
     # bytes even if the work is now in the trash.
     work_mode = Store.work_mode_in(db)
     rows = db.execute(
         """SELECT h.payload, w.payload FROM generation_history h
            LEFT JOIN works w ON w.hash=h.hash WHERE (? IS NULL OR h.id=?)
-           ORDER BY h.rowid DESC""", (key, key)
+           AND (? IS NULL OR h.hash=?) ORDER BY h.rowid DESC""",
+        (key, key, fingerprint, fingerprint)
     )
     for payload, linked in rows:
         item = json.loads(payload)
@@ -75,6 +76,16 @@ def _visible(db, key=None):
             continue
         item["work_id"] = None if work.get("deleted_at") else work.get("id")
         yield item
+
+
+def original_fields(store, raw):
+    # Consult the same visibility rules as the history page. A repeated byte stream
+    # with conflicting generation records cannot identify a unique set of prompts.
+    with store.session() as db:
+        fields = [item["fields"] for item in _visible(db, fingerprint=digest(raw))]
+    if fields and all(f == fields[0] for f in fields):
+        return fields[0]
+    return None
 
 
 def recent(store):

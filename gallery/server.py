@@ -16,9 +16,9 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
+from . import generator, history, prompt_split
 from .characters import character_key, character_names, match_character
 from .images import MAX_BYTES, inspect_image
-from . import generator, history
 from .lexicon import Lexicon, Lookup
 from .store import ROOT, Store, digest
 from .work_mode import hidden
@@ -39,6 +39,15 @@ class CharacterInput(BaseModel):
 class CharacterPreview(BaseModel):
     exclude_id: str = ""
     entries: list[CharacterInput] = Field(max_length=100)
+
+
+class PromptInput(BaseModel):
+    positive_prompt: str = Field(max_length=30000)
+    negative_prompt: str = Field("", max_length=30000)
+
+
+class PromptBatch(BaseModel):
+    entries: list[PromptInput] = Field(max_length=100)
 
 
 class PersonalPromptInput(BaseModel):
@@ -446,9 +455,30 @@ def create_app(path=None, default_demo="auto"):
     def search_lexicon(data: Lookup):
         return catalog.search(data, work_mode=db.work_mode)
 
+    def prompt_preview(raw):
+        fields = inspect_image(raw, preview=True)
+        return {"fields": fields, "history": history.original_fields(db, raw)}
+
     @app.post("/local/preview")
-    def preview(file: UploadFile):
-        return inspect_image(file.file.read(MAX_BYTES + 1), preview=True)
+    def preview(file: UploadFile, recognize: bool = False):
+        raw = file.file.read(MAX_BYTES + 1)
+        return prompt_preview(raw) if recognize else inspect_image(raw, preview=True)
+
+    @app.get("/local/works/{key}/prompt-preview")
+    def preview_saved(key: str):
+        work = db.one(key, private_only=True)
+        if (db.work_mode and hidden(work)) or not db.file(work).is_file():
+            raise HTTPException(404, "未找到对应原图")
+        return prompt_preview(db.file(work).read_bytes())
+
+    @app.post("/local/prompt-splits")
+    def split_prompts(data: PromptBatch):
+        work_mode = db.work_mode
+        return prompt_split.analyze(
+            [(e.positive_prompt, e.negative_prompt) for e in data.entries],
+            db.styles(work_mode=work_mode),
+            lambda words: catalog.prompt_kinds(words, work_mode),
+        )
 
     @app.post("/local/characters/match")
     def match_characters(data: CharacterPreview):

@@ -1,3 +1,4 @@
+import { SplitDialog, SplitStatus, pair, recognize, splitPair, type Split, type Pair, type Preview } from './PromptSplit'
 import { merged } from './assembly'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -56,6 +57,11 @@ type Entry = {
   literalCharacter?: boolean
   loading?: boolean
   read?: boolean
+  split?: Split
+  applied?: boolean
+  adjusted?: boolean
+  undoSplit?: Pair
+  touched?: Partial<Record<keyof Fields, boolean>>
   error?: string
   archive?: (values: Fields) => Promise<Work>
 }
@@ -144,42 +150,35 @@ function exactStyle(text: string, styles: Style[], negative = '') {
   const paired = matches.filter((style) => promptKey(style.negative_prompt || '') === negativeKey)
   return paired.length === 1 ? paired[0] : undefined
 }
-function inferKnownStyle(positive: string, negative: string, styles: Style[]) {
-  const parts = promptParts(positive)
-  if (!parts.length) return undefined
-  const keyed = parts.map((part) => part.toLocaleLowerCase().replace(/\s+/g, ' '))
-  const candidates = styles
-    .map((style) => ({ style, parts: promptParts(style.prompt) }))
-    .filter(({ parts }) => parts.length)
-    .sort((a, b) => b.parts.length - a.parts.length)
-  const matches = [] as { style: Style; matched: number[] }[]
-  for (const candidate of candidates) {
-    const remaining = keyed.map((part, index) => ({ part, index }))
-    const matched: number[] = []
-    let complete = true
-    for (const raw of candidate.parts) {
-      const key = raw.toLocaleLowerCase().replace(/\s+/g, ' ')
-      const at = remaining.findIndex(({ part }) => part === key)
-      if (at < 0) { complete = false; break }
-      matched.push(remaining[at].index)
-      remaining.splice(at, 1)
+function fillPreview(entry: Entry, preview: Preview, split: Split, styles: Style[]): Entry {
+  const { history, fields } = preview
+  const source = { ...fields, ...history }
+  const protectedPair = (['positive_prompt', 'style_prompt', 'style_name', 'style_id'] as const)
+    .some(k => entry.fields[k] || entry.touched?.[k])
+  const filled = Object.fromEntries(Object.entries(source).filter(([key]) => {
+    const k = key as keyof Fields
+    if (entry.touched?.[k]) return false
+    if (k === 'focus') return entry.fields.focus === 50
+    if (protectedPair && (k === 'style_id' || k === 'style_name' || k === 'style_prompt')) return false
+    return !entry.fields[k]
+  }))
+  const values = { ...entry.fields, ...filled }
+  const read = !!history || Object.keys(fields).some(k => k !== 'focus')
+  const applied = !!split.auto && !protectedPair
+  if (applied) {
+    Object.assign(values, splitPair(split))
+    if (values.style_id && !styles.some(s => s.id === values.style_id)) values.style_id = ''
+  } else if (protectedPair && !entry.fields.positive_prompt && !entry.touched?.positive_prompt) {
+    // A preset may already be selected when dropping an image. Remove only a
+    // proven duplicate, never a different style or a manually entered subject.
+    if (split.auto && entry.fields.style_prompt && promptKey(entry.fields.style_prompt) === promptKey(splitPair(split).style_prompt)) {
+      values.positive_prompt = splitPair(split).positive_prompt
     }
-    if (complete) matches.push({ style: candidate.style, matched })
   }
-  if (!matches.length) return undefined
-  const longest = matches[0].matched.length
-  const strongest = matches.filter((item) => item.matched.length === longest)
-  const normalizedNegative = promptKey(negative)
-  const exactNegative = strongest.filter((item) => promptKey(item.style.negative_prompt || '') === normalizedNegative)
-  const requiresNegativePair = strongest.some((item) => !!item.style.negative_prompt?.trim())
-  const chosen = exactNegative.length === 1 ? exactNegative[0] : !requiresNegativePair && strongest.length === 1 ? strongest[0] : undefined
-  if (!chosen) return undefined
-  const remove = new Set(chosen.matched)
   return {
-    style_id: chosen.style.id || '',
-    style_name: chosen.style.name,
-    style_prompt: chosen.style.prompt,
-    positive_prompt: parts.filter((_, index) => !remove.has(index)).join(', '),
+    ...entry, fields: values, read, loading: false, applied,
+    split: split.raw && !protectedPair ? split : undefined,
+    undoSplit: applied && values.style_prompt && Array.from(split.raw).length <= 30000 ? pair({ positive_prompt: split.raw }) : undefined,
   }
 }
 export function Editor({
@@ -221,7 +220,9 @@ export function Editor({
     [confirm, ask] = useState(''),
     [progress, saving] = useState(-1),
     [over, hover] = useState(false)
-  const busy = progress >= 0
+  const [review, setReview] = useState<Split | null>(null)
+  const [rechecking, setRechecking] = useState(false)
+  const busy = progress >= 0 || rechecking
   const pending = entries.some((e) => e.loading)
   const input = useRef<HTMLInputElement>(null)
   const titleInput = useRef<HTMLInputElement>(null)
@@ -232,11 +233,15 @@ export function Editor({
   const allTags = [...new Set(snapshot.works.filter((w) => !w.deleted_at).flatMap((w) => w.tags))]
   const patch = (changes: Partial<Fields>, extra: Partial<Entry> = {}) => {
     mark(true)
-    set((list) =>
-      list.map((e) =>
-        e.key !== entry.key ? e : { ...e, fields: { ...e.fields, ...changes }, ...extra }
-      )
-    )
+    const keys = Object.keys(changes)
+    const editsPair = keys.some(k => ['style_prompt', 'positive_prompt', 'style_name', 'style_id'].includes(k))
+    set((list) => list.map((e) => e.key !== entry.key ? e : {
+      ...e,
+      fields: { ...e.fields, ...changes },
+      touched: { ...e.touched, ...Object.fromEntries(keys.map(k => [k, true])) },
+      ...(editsPair ? { applied: false, undoSplit: undefined, adjusted: true } : {}),
+      ...extra,
+    }))
   }
   function setCharacter(name: string, literalCharacter = false) {
     patch({ character_name: name }, { literalCharacter })
@@ -251,38 +256,45 @@ export function Editor({
     select(Math.max(0, Math.min(idx, rest.length - 1)))
     mark(!!rest.length)
   }
-  async function read(item: Entry) {
-    let data: Partial<Fields> = {},
-      error = ''
-    try {
-      data = await api('preview', form(item.file!))
-    } catch (e) {
-      error = errorText(e)
+  async function read(items: Entry[]) {
+    const previews = new Map<string, Preview>()
+    for (const item of items) {
+      if (!urls.current.has(item.key)) continue
+      try {
+        const result = await api<Preview>('preview?recognize=true', form(item.file!))
+        if (urls.current.has(item.key)) previews.set(item.key, result)
+      } catch (e) {
+        set(list => list.map(row => row.key === item.key ? { ...row, loading: false, error: errorText(e) } : row))
+      }
     }
-    set((list) =>
-      list.map((e) => {
-        if (e.key !== item.key) return e
-        let detected = data
-        if (!e.fields.style_prompt && !e.fields.style_name && data.positive_prompt) {
-          const style = inferKnownStyle(data.positive_prompt, data.negative_prompt || '', styles)
-          if (style) detected = { ...data, ...style }
-        }
-        const filled = Object.fromEntries(
-          Object.entries(detected).filter(([k]) => !e.fields[k as keyof Fields])
-        )
-        return {
-          ...e,
-          loading: false,
-          error,
-          read: !!Object.keys(filled).length,
-          fields: {
-            ...e.fields,
-            focus: e.fields.focus === 50 ? (data.focus ?? 50) : e.fields.focus,
-            ...filled,
-          },
-        }
-      })
-    )
+    const keys = [...previews.keys()].filter(key => urls.current.has(key))
+    if (!keys.length) return
+    const splits = await recognize(keys.map(key => previews.get(key)!))
+    set(list => list.map(e => {
+      const i = keys.indexOf(e.key)
+      return i === -1 ? e : fillPreview(e, previews.get(e.key)!, splits[i], styles)
+    }))
+  }
+  async function recheck() {
+    if (!draft.work || busy) return
+    setRechecking(true)
+    try {
+      const preview = await api<Preview>(`works/${draft.work.id}/prompt-preview`)
+      const current = !preview.fields.positive_prompt && !preview.history
+      if (current) {
+        if (!v.positive_prompt) return notify('原图中没有可供分割的正向提示词')
+        if (v.style_prompt && !v.positive_prompt.includes(v.style_prompt)) preview.history = v
+        else preview.fields = { positive_prompt: v.positive_prompt, negative_prompt: v.negative_prompt }
+      }
+      const [info] = await recognize([preview])
+      if (current && info.reason === 'history') info.reason = 'manual'
+      if (info.raw) setReview({ ...info, current })
+      else notify('未找到正向提示词')
+    } catch (error) {
+      notify(errorText(error))
+    } finally {
+      setRechecking(false)
+    }
   }
   function add(files: File[]) {
     if (busy || !importing) return
@@ -316,11 +328,7 @@ export function Editor({
     set([...keep, ...items])
     mark(true)
     select(keep.length)
-    void (async () => {
-      for (const item of items) {
-        if (urls.current.has(item.url)) await read(item)
-      }
-    })()
+    void read(items)
   }
   useEffect(() => {
     if (generated) titleInput.current?.focus()
@@ -332,7 +340,7 @@ export function Editor({
   }, [])
   useEffect(() => {
     function paste(e: ClipboardEvent) {
-      if (importing && !lexTarget && e.clipboardData?.files.length) {
+      if (importing && !lexTarget && !review && e.clipboardData?.files.length) {
         e.preventDefault()
         add(Array.from(e.clipboardData.files))
       }
@@ -399,6 +407,7 @@ export function Editor({
       list.map((e) => ({
         ...e,
         tagText: entry.tagText,
+        split: undefined, undoSplit: undefined, applied: false,
         fields: {
           ...e.fields,
           style_id: v.style_id,
@@ -503,13 +512,15 @@ export function Editor({
               ) : entry.read ? (
                 <p>
                   <ScanText />
-                  已从图片读取生成信息，请核对
+                  {entry.split?.reason === 'history' ? '已匹配本机生图记录' : '已从图片读取生成信息，请核对'}
                 </p>
               ) : draft.template ? (
                 <p>
                   <Sparkles />
                   已沿用《{draft.template.title}》的提示词
                 </p>
+              ) : importing ? (
+                <p><ScanText />未检测到生成元数据，可手动填写</p>
               ) : null}
             </>
           ) : (
@@ -603,9 +614,18 @@ export function Editor({
                 </>
               )}
             </div>
+            {entry.split && (
+              <SplitStatus data={entry.split} applied={!!entry.applied} adjusted={entry.adjusted}
+                open={() => setReview(entry.split!)}
+                undo={entry.undoSplit ? () => patch(entry.undoSplit!, { applied: false, adjusted: false, undoSplit: undefined }) : undefined} />
+            )}
+            {v.style_prompt.trim().length >= 10 && v.positive_prompt.includes(v.style_prompt.trim()) && (
+              <small className="duplicate-style">正面提示词中也含有整段画风，请核对是否重复。</small>
+            )}
             <div className="field relative">
               <div className="spread">
                 <label htmlFor="style-name">画风名称</label>
+                {editing && <button type="button" className="link recheck" onClick={recheck}><ScanText />重新识别</button>}
                 <button disabled={!styles.length} className="link" onClick={() => setPicker(!picker)}>
                   <SwatchBook />
                   从画风库选择
@@ -825,7 +845,7 @@ export function Editor({
           取消
         </button>
         <button className="primary" disabled={pending || busy || checking} onClick={save}>
-          {busy ? (
+          {rechecking ? '正在识别…' : busy ? (
             <>
               <LoaderCircle className="spin" />
               {progress} / {entries.length}
@@ -839,6 +859,18 @@ export function Editor({
           )}
         </button>
       </footer>
+      {review && (
+        <SplitDialog data={review} close={() => setReview(null)} apply={(next, at, reverse) => {
+          const reset = !next.style_prompt && next.positive_prompt === review.raw
+          const original = at === review.at && reverse === !!review.reverse
+          const split: Split = original || reset ? review : {
+            raw: review.raw, offsets: review.offsets, at, reverse, reason: 'manual',
+          }
+          if (next.style_id && !styles.some(s => s.id === next.style_id)) next.style_id = ''
+          patch(next, { undoSplit: pair(v), applied: !reset, adjusted: false, split })
+          setReview(null)
+        }} />
+      )}
       {confirm === 'exit' && (
         <Confirm
           text="离开后，本次尚未保存的内容会丢失。"
