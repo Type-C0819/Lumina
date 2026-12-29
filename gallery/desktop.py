@@ -136,6 +136,9 @@ def show_window(state, profile, port, activated, hidden):
         background_color="#0e0f13",
         text_select=True,
         easy_drag=False,
+        # Avoid pywebview's non-passive global wheel/touch listeners. Native
+        # page zoom is disabled below; the viewer handles its own wheel zoom.
+        zoomable=True,
     )
     errors = []
 
@@ -168,6 +171,86 @@ def show_window(state, profile, port, activated, hidden):
         raise RuntimeError(errors[0])
 
 
+def dark_caption(form):
+    # Match the application's dark canvas while keeping native snap and resize.
+    hwnd = wintypes.HWND(form.Handle.ToInt64())
+    for attr, value in ((20, 1), (35, 0x130F0E)):
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, attr, ctypes.byref(ctypes.c_int(value)), 4
+        )
+
+
+def close_action(from_tray, ask, prepare_exit):
+    """Only an explicit exit may seal the server against new submissions."""
+    if not from_tray:
+        choice = ask()
+        if choice != "exit":
+            return choice
+    return prepare_exit() or "exit"
+
+
+def close_dialog(owner):
+    """A native modal works even while the gallery is loading or offline."""
+    import System.Windows.Forms as forms
+    from System.Drawing import ColorTranslator, Font, FontStyle, Rectangle, Size
+
+    dialog = forms.Form()
+    dialog.Text = "关闭 Lumina"
+    dialog.Icon = owner.Icon
+    dialog.FormBorderStyle = forms.FormBorderStyle.FixedDialog
+    dialog.ShowInTaskbar = dialog.MaximizeBox = dialog.MinimizeBox = False
+    dialog.StartPosition = forms.FormStartPosition.CenterParent
+    dialog.AutoScaleMode = getattr(forms.AutoScaleMode, "None")
+    # WinForms DeviceDpi can still say 96 on a 150%-scaled display, even
+    # though fonts are drawn with the system DPI. Use the drawing surface.
+    graphics = owner.CreateGraphics()
+    try:
+        scale = graphics.DpiX / 96
+    finally:
+        graphics.Dispose()
+
+    def px(value):
+        return round(value * scale)
+
+    color = ColorTranslator.FromHtml
+    dialog.ClientSize = Size(px(424), px(174))
+    dialog.BackColor = color("#1b1c23")
+    dialog.Font = Font("Microsoft YaHei UI", 10.0)
+
+    def label(text, top, bold=False):
+        item = forms.Label()
+        item.Text = text
+        item.ForeColor = color("#f5f4f9" if bold else "#b8b8c4")
+        item.Bounds = Rectangle(px(24), px(top), px(380), px(32))
+        if bold:
+            item.Font = Font("Microsoft YaHei UI", 13.0, FontStyle.Bold)
+        dialog.Controls.Add(item)
+
+    def button(text, left, width, result, primary=False):
+        item = forms.Button()
+        item.Text = text
+        item.DialogResult = result
+        item.Bounds = Rectangle(px(left), px(113), px(width), px(37))
+        item.FlatStyle = forms.FlatStyle.Flat
+        item.FlatAppearance.BorderSize = 0
+        item.BackColor = color("#c8b4ff" if primary else "#30313c")
+        item.ForeColor = color("#211934" if primary else "#f5f4f9")
+        item.FlatAppearance.MouseOverBackColor = color(
+            "#d5c6ff" if primary else "#40414e"
+        )
+        dialog.Controls.Add(item)
+        return item
+
+    label("关闭画廊窗口？", 22, bold=True)
+    label("收至托盘可保持后台运行，双击托盘图标即可恢复。", 61)
+    result = forms.DialogResult
+    dialog.AcceptButton = button("收至托盘", 286, 114, result.Yes, primary=True)
+    button("直接退出", 174, 102, result.No)
+    dialog.CancelButton = button("取消", 24, 74, result.Cancel)
+    dark_caption(dialog)
+    return dialog
+
+
 def setup_form(form, state, path, url, activated, errors):
     # pywebview has initialized pythonnet here. Keep all WinForms objects and
     # their callbacks on its STA thread; no JS-to-Python API is exposed.
@@ -191,12 +274,7 @@ def setup_form(form, state, path, url, activated, errors):
     if settings.get("maximized") is True:
         form.WindowState = forms.FormWindowState.Maximized
 
-    # Match the application's dark canvas while keeping native snap and resize.
-    hwnd = wintypes.HWND(form.Handle.ToInt64())
-    for attr, value in ((20, 1), (35, 0x130F0E)):
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(
-            hwnd, attr, ctypes.byref(ctypes.c_int(value)), 4
-        )
+    dark_caption(form)
 
     tray = forms.NotifyIcon()
     tray.Icon = form.Icon
@@ -204,9 +282,13 @@ def setup_form(form, state, path, url, activated, errors):
     menu = forms.ContextMenuStrip()
     tray.ContextMenuStrip = menu
     timer = forms.Timer()
-    quitting = False
+    tray_exit = False
+    prompt = None
 
     def reveal(*_):
+        if prompt is not None:
+            prompt.Activate()
+            return
         form.Show()
         if form.WindowState == forms.FormWindowState.Minimized:
             form.WindowState = forms.FormWindowState.Normal
@@ -214,9 +296,28 @@ def setup_form(form, state, path, url, activated, errors):
         form.webview.Focus()
 
     def quit_app(*_):
-        nonlocal quitting
-        quitting = True
+        nonlocal tray_exit
+        if prompt is not None:
+            prompt.DialogResult = forms.DialogResult.No
+            return
+        tray_exit = True
         form.Close()
+
+    def ask_close():
+        nonlocal prompt
+        if prompt is not None:
+            return "cancel"
+        prompt = close_dialog(form)
+        try:
+            result = prompt.ShowDialog(form)
+            if result == forms.DialogResult.Yes:
+                return "tray"
+            if result == forms.DialogResult.No:
+                return "exit"
+            return "cancel"
+        finally:
+            prompt.Dispose()
+            prompt = None
 
     def save():
         rect = (
@@ -227,7 +328,6 @@ def setup_form(form, state, path, url, activated, errors):
         prefs = {
             "bounds": [rect.X, rect.Y, rect.Width, rect.Height],
             "maximized": form.WindowState == forms.FormWindowState.Maximized,
-            "close_to_tray": bool(keep.Checked),
         }
         try:
             path.write_text(json.dumps(prefs), encoding="utf-8")
@@ -235,22 +335,22 @@ def setup_form(form, state, path, url, activated, errors):
             pass  # An unwritable preference file must not prevent shutdown.
 
     def closing(_, args):
-        nonlocal quitting
-        if errors or args.CloseReason != forms.CloseReason.UserClosing:
+        nonlocal tray_exit
+        if args.Cancel or errors or args.CloseReason != forms.CloseReason.UserClosing:
             return
-        if form.is_fullscreen:
-            form.toggle_fullscreen()
-        save()
-        if keep.Checked and not quitting:
-            args.Cancel = True
+        explicit, tray_exit = tray_exit, False
+        action = close_action(explicit, ask_close, state.prepare_desktop_exit)
+        args.Cancel = action != "exit"
+        if action == "cancel":
+            return
+        if not form.is_fullscreen:
+            save()
+        if action == "exit":
+            return
+        if action == "tray":
             form.Hide()
             return
-        reason = state.prepare_desktop_exit()
-        if not reason:
-            return
-        args.Cancel = True
-        quitting = False
-        if reason == "running":
+        if action == "running":
             form.Hide()
             tray.ShowBalloonTip(
                 4000,
@@ -277,6 +377,14 @@ def setup_form(form, state, path, url, activated, errors):
             form.Close()
             return
         core = sender.CoreWebView2
+        core.Settings.IsZoomControlEnabled = False
+        # pywebview 6.2.1 hooks every resource before navigation, even without
+        # subscribers. Lumina never inspects requests in the UI; let WebView2
+        # load images directly instead of marshaling their headers via Python.
+        from Microsoft.Web.WebView2.Core import CoreWebView2WebResourceContext
+
+        core.RemoveWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All)
+        core.WebResourceResponseReceived -= form.browser.on_web_resource_response
 
         def fullscreen(*_):
             if bool(core.ContainsFullScreenElement) != form.is_fullscreen:
@@ -295,9 +403,6 @@ def setup_form(form, state, path, url, activated, errors):
     menu.Items.Add("打开画廊").Click += reveal
     menu.Items.Add("打开数据目录").Click += lambda *_: os.startfile(state.store.path)
     menu.Items.Add(forms.ToolStripSeparator())
-    keep = menu.Items.Add("关闭窗口时收至托盘")
-    keep.CheckOnClick = True
-    keep.Checked = settings.get("close_to_tray") is True
     menu.Items.Add("退出画廊").Click += quit_app
     tray.DoubleClick += reveal
     tray.BalloonTipClicked += reveal

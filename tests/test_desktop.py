@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 import start
 from gallery.desktop import (
+    close_action,
     fit_window,
     load_settings,
     profile_id,
@@ -17,6 +18,26 @@ from gallery.desktop import (
 
 
 class DesktopTest(unittest.TestCase):
+    def test_close_or_cancel_does_not_prepare_shutdown(self):
+        for choice in ("tray", "cancel"):
+            ask = Mock(return_value=choice)
+            prepare = Mock()
+            self.assertEqual(close_action(False, ask, prepare), choice)
+            ask.assert_called_once_with()
+            prepare.assert_not_called()
+
+    def test_only_window_close_prompts_and_both_exits_protect_generation(self):
+        for from_tray in (True, False):
+            for reason in (None, "running", "unsaved"):
+                with self.subTest(from_tray=from_tray, reason=reason):
+                    ask = Mock(return_value="exit")
+                    prepare = Mock(return_value=reason)
+                    self.assertEqual(
+                        close_action(from_tray, ask, prepare), reason or "exit"
+                    )
+                    self.assertEqual(ask.call_count, 0 if from_tray else 1)
+                    prepare.assert_called_once_with()
+
     def test_windows_default_and_compatibility_flags(self):
         with (
             patch.object(start.sys, "platform", "win32"),

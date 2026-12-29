@@ -261,8 +261,8 @@ small {
   position: sticky;
   top: 0;
   z-index: 12;
-  background: #0e0f13ee;
-  backdrop-filter: blur(24px);
+  /* A sticky blur resamples the entire image wall on every scroll frame. */
+  background: var(--bg);
   border-bottom: 1px solid #ffffff0c;
 }
 .header-inner,
@@ -450,6 +450,7 @@ main {
   padding: 26px 0 72px;
 }
 .hero {
+  content-visibility: auto;
   isolation: isolate;
   position: relative;
   overflow: hidden;
@@ -1702,6 +1703,9 @@ body:has(.quiet) *:after {
   animation: none !important;
   transition: none !important;
   scroll-behavior: auto !important;
+}
+body:has(dialog[open]) :is(.shimmer i, .hero-art) {
+  animation-play-state: paused;
 }
 .shimmer {
   position: absolute;

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useMemo, useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Compare } from './Compare'
 import { Album, TrashHint } from './Albums'
@@ -206,19 +206,27 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
       return false
     }
   }
-  const active = snapshot.works.filter((w) => !w.deleted_at)
-  const mine = active.filter((w) => w.source !== 'demo')
+  // Keep the catalogue index stable during searches, window changes and draft edits.
+  const { active, mine, styleLibrary, byId } = useMemo(() => {
+    const active = snapshot.works.filter((w) => !w.deleted_at)
+    const mine = active.filter((w) => w.source !== 'demo')
+    const styleLibrary = snapshot.styles?.length ? snapshot.styles : groupStyles(active)
+    const byId = new Map(active.map((w) => [w.id, w]))
+    return { active, mine, styleLibrary, byId }
+  }, [snapshot])
   const featurePool = mine.length ? mine : active
-  const styleLibrary = snapshot.styles?.length ? snapshot.styles : groupStyles(active)
-  const selectedStyle = styleLibrary.find((item) => styleKey(item) === style)
-  const members = selectedStyle && new Set(selectedStyle.works.map((w) => w.id))
-  const base = active.filter((w) => (page !== 2 || w.favorite) && (!style || members?.has(w.id)))
+  const { base, selectedStyle } = useMemo(() => {
+    const selectedStyle = styleLibrary.find((item) => styleKey(item) === style)
+    const members = selectedStyle && new Set(selectedStyle.works.map((w) => w.id))
+    const base = active.filter((w) => (page !== 2 || w.favorite) && (!style || members?.has(w.id)))
+    return { base, selectedStyle }
+  }, [active, page, style, styleLibrary])
   const styleName = selectedStyle?.name || base[0]?.style_name || base[0]?.title || '画风详情'
   const filters = Object.values(filter).filter(Boolean)
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const terms = useMemo(() => query.trim().toLowerCase().split(/\s+/).filter(Boolean), [query])
   const searching = terms.length > 0,
     filtered = searching || filters.length > 0
-  const order = (a: Work, b: Work) => {
+  const order = useCallback((a: Work, b: Work) => {
     if (a.source === 'demo' && b.source !== 'demo') return 1
     if (b.source === 'demo' && a.source !== 'demo') return -1
     switch (sort) {
@@ -233,47 +241,53 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
       default:
         return b.created_at.localeCompare(a.created_at)
     }
-  }
-  const visible = base
-    .filter((w) => {
-      if (
-        (filter.tag && !w.tags.includes(filter.tag)) ||
-        (filter.model && w.model !== filter.model) ||
-        (filter.character && characterOf(w) !== filter.character) ||
-        (filter.feature && !w.featured) ||
-        (filter.source && filter.source !== sources[w.source])
-      )
-        return false
-      if (
-        filter.shape &&
-        filter.shape !== (w.width === w.height ? '方形' : w.width > w.height ? '横图' : '竖图')
-      )
-        return false
-      if (!searching) return true
-      const text = [
-        w.title,
-        w.character_name,
-        w.style_name,
-        w.style_prompt,
-        w.positive_prompt,
-        w.negative_prompt,
-        w.model,
-        w.seed,
-        w.notes,
-        w.original_name,
-        w.params,
-        ...w.tags,
-      ]
-        .join(' ')
-        .toLowerCase()
-      return terms.every((t) => text.includes(t))
-    })
-    .sort(order)
+  }, [sort])
+  const visible = useMemo(() => {
+    return base
+      .filter((w) => {
+        if (
+          (filter.tag && !w.tags.includes(filter.tag)) ||
+          (filter.model && w.model !== filter.model) ||
+          (filter.character && characterOf(w) !== filter.character) ||
+          (filter.feature && !w.featured) ||
+          (filter.source && filter.source !== sources[w.source])
+        )
+          return false
+        if (
+          filter.shape &&
+          filter.shape !== (w.width === w.height ? '方形' : w.width > w.height ? '横图' : '竖图')
+        )
+          return false
+        if (!searching) return true
+        const text = [
+          w.title,
+          w.character_name,
+          w.style_name,
+          w.style_prompt,
+          w.positive_prompt,
+          w.negative_prompt,
+          w.model,
+          w.seed,
+          w.notes,
+          w.original_name,
+          w.params,
+          ...w.tags,
+        ]
+          .join(' ')
+          .toLowerCase()
+        return terms.every((t) => text.includes(t))
+      })
+      .sort(order)
+  }, [base, filter, terms, searching, order])
   const library = page === 1 && !style
   const groups = library ? styleLibrary : []
-  const stacks = page !== 1 && !picked ? groupCharacters(visible) : null
+  const groupable = page !== 1 && !picked
+  const stacks = useMemo(() => (groupable ? groupCharacters(visible) : null), [groupable, visible])
   const canFold = stacks && stacks.length < visible.length
-  const cards = canFold && foldCharacters ? stacks : visible.map((w) => [w])
+  const cards = useMemo(
+    () => (canFold && foldCharacters ? stacks : visible.map((w) => [w])),
+    [canFold, foldCharacters, stacks, visible]
+  )
   const allVariants = album ? mine.filter((w) => characterOf(w) === album.character).sort(order) : []
   const variants =
     album && !album.all ? visible.filter((w) => characterOf(w) === album.character) : allVariants
@@ -419,8 +433,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
       window.removeEventListener('drop', drop)
     }
   }, [modal])
-  const activeIds = new Set(active.map((w) => w.id))
-  const selected = picked?.filter((id) => activeIds.has(id)) || []
+  const selected = picked?.filter((id) => byId.has(id)) || []
   useEffect(() => {
     if (!selected.length) setTagging(false)
     if (selected.length !== 2) compare(false)
@@ -454,7 +467,6 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
       )
     )
   }
-  const byId = new Map(active.map((w) => [w.id, w]))
   const viewerWorks = view?.ids.map((k) => byId.get(k)).filter((w): w is Work => !!w) || []
   useEffect(() => {
     if (view && !viewerWorks.length) viewSet(null)
@@ -476,12 +488,6 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
     else void switchMode()
   }
   const settingsProps = { play, showHero, quiet, setPlay, setHero, setQuiet, requestMode }
-  const [top, setTop] = useState(false)
-  useEffect(() => {
-    const cb = () => setTop(window.scrollY > 850)
-    window.addEventListener('scroll', cb)
-    return () => window.removeEventListener('scroll', cb)
-  }, [])
   return (
     <AppContext.Provider value={{ snapshot, refresh, notify, change, open, favorite, search }}>
       <AssemblyProvider send={sendToStudio}><DictionaryProvider>
@@ -931,15 +937,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
                 <Close close={() => pick(null)} />
               </div>
             )}
-            {top && (
-              <button
-                className="icon to-top"
-                aria-label="回到顶部"
-                onClick={() => window.scrollTo({ top: 0, behavior: quiet ? 'instant' : 'smooth' })}
-              >
-                <ChevronUp />
-              </button>
-            )}
+            <BackToTop quiet={quiet} />
             {drag && (
               <div className="drop-overlay">
                 <UploadCloud />
@@ -1034,6 +1032,25 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
         </MotionConfig>
       </DictionaryProvider></AssemblyProvider>
     </AppContext.Provider>
+  )
+}
+// Keep scroll updates out of Gallery: crossing the threshold must not redraw every tile.
+function BackToTop({ quiet }: { quiet: boolean }) {
+  const [visible, setVisible] = useState(window.scrollY > 850)
+  useEffect(() => {
+    const update = () => setVisible(window.scrollY > 850)
+    window.addEventListener('scroll', update, { passive: true })
+    return () => window.removeEventListener('scroll', update)
+  }, [])
+  if (!visible) return null
+  return (
+    <button
+      className="icon to-top"
+      aria-label="回到顶部"
+      onClick={() => window.scrollTo({ top: 0, behavior: quiet ? 'instant' : 'smooth' })}
+    >
+      <ChevronUp />
+    </button>
   )
 }
 function Toast({ message, undo, dismiss }: { message: string; undo?: () => void; dismiss: () => void }) {

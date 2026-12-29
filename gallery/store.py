@@ -344,14 +344,20 @@ class Store:
             "path": str(self.path),
         }
 
-    def one(self, key, private_only=False):
-        if not private_only and key in self.samples:
-            return self.samples[key]
+    def one(self, key, private_only=False, *, check_work_mode=False):
+        work = None if private_only else self.samples.get(key)
+        if work and not check_work_mode:
+            return work
+        # Use the same SQLite connection for the work and its visibility check.
+        # Check every local read, even when the thumbnail was already displayed.
         with self.session() as db:
-            row = db.execute("SELECT payload FROM works WHERE id=?", (key,)).fetchone()
-        work = row and decode_work(row[0])
-        if not work or (private_only and work.get("deleted_at")):
-            raise HTTPException(404, "作品不存在或已移入回收站")
+            if not work:
+                row = db.execute("SELECT payload FROM works WHERE id=?", (key,)).fetchone()
+                work = row and decode_work(row[0])
+            if not work or (private_only and work.get("deleted_at")):
+                raise HTTPException(404, "作品不存在或已移入回收站")
+            if check_work_mode and self.work_mode_in(db) and hidden(work):
+                raise HTTPException(404, "作品不存在")
         return work
 
     def file(self, work, thumb=False):

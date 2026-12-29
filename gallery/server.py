@@ -598,10 +598,18 @@ def create_app(path=None, default_demo="auto"):
     def media(
         request: Request, key: str, kind: Literal["original", "thumb", "download"]
     ):
-        w = db.one(key, request.url.path.startswith("/api/"))
-        if request.url.path.startswith("/local/") and db.work_mode and hidden(w):
-            raise HTTPException(404, "作品不存在")
+        local = request.url.path.startswith("/local/")
+        w = db.one(key, private_only=not local, check_work_mode=local)
         path = db.file(w, kind == "thumb")
+        # The sync endpoint already runs in a worker. Return small WebP tiles
+        # in one read rather than scheduling a separate task per 64 KiB chunk.
+        # Keep streaming, Range and download behavior for all other requests.
+        if local and kind == "thumb" and "range" not in request.headers:
+            try:
+                if path.stat().st_size <= 256 * 1024:
+                    return Response(path.read_bytes(), media_type="image/webp")
+            except FileNotFoundError:
+                raise HTTPException(404, "未找到对应图片文件") from None
         if not path.is_file():
             raise HTTPException(404, "未找到对应图片文件")
         return FileResponse(
