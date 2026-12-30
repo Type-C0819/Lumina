@@ -36,6 +36,7 @@ class Fields(BaseModel):
     title: str = Field("", max_length=240)
     character_name: str = Field("", max_length=240)
     style_id: str = Field("", max_length=64)
+    style_independent: bool = False
     style_name: str = Field("", max_length=120)
     style_prompt: str = Field("", max_length=30000)
     positive_prompt: str = Field("", max_length=30000)
@@ -151,6 +152,9 @@ class Store:
                 conn.execute(
                     "UPDATE settings SET value=CAST(value AS INTEGER)+1 WHERE key='revision'"
                 )
+                # Never retain an undo record after a subsequent write.
+                conn.execute("DELETE FROM settings WHERE key='style_undo' AND "
+                             "json_extract(value, '$.revision') != (SELECT value FROM settings WHERE key='revision')")
             conn.commit()
         except Exception:
             conn.rollback()
@@ -233,72 +237,182 @@ class Store:
 
     def styles(self, *, work_mode=False, works=None):
         with self.session() as db:
-            return self._style_groups(db, self.rows(db) if works is None else works, work_mode)
+            return self._style_groups(
+                db, self.rows(db) if works is None else works, work_mode
+            )
 
     @staticmethod
-    def _style_groups(db, works, work_mode):
-        # An explicitly chosen preset survives prompt tweaks. Older works continue
-        # to match by the complete normalized pair, never by a non-unique name.
-        groups, identities, covers = {}, {}, {}
+    def _style_groups(db, works, work_mode, *, include_trash=False):
+        # Only old, unbound works use the historical full-pair grouping. Reading
+        # a gallery must not run similarity matching or change its membership.
+        groups, pairs, covers, reserved = {}, {}, {}, set()
         for (payload,) in db.execute("SELECT payload FROM style_presets"):
             item = json.loads(payload)
+            reserved.add(item["id"])
             if work_mode and hidden(item):
                 continue
-            key = style_key(item["prompt"], item.get("negative_prompt", ""))
-            identities[item["id"]] = key
+            key = item["id"]
+            pair = style_key(item["prompt"], item.get("negative_prompt", ""))
+            pairs[pair] = key if pair not in pairs else None
             covers[key] = item.pop("cover_id", "")
             groups[key] = {**item, "works": []}
         for work in works:
             prompt = work.get("style_prompt", "").strip()
-            if not prompt or work.get("deleted_at") or work.get("source") == "demo":
-                continue
-            if work_mode and hidden(work):
+            if (
+                (work.get("deleted_at") and not include_trash)
+                or work.get("source") == "demo"
+                or (work_mode and hidden(work))
+            ):
                 continue
             negative = work.get("negative_prompt", "").strip()
-            key = identities.get(work.get("style_id")) or style_key(prompt, negative)
+            pair = style_key(prompt, negative)
+            independent = work.get("style_independent", False)
+            key = work.get("style_id")
+            if key not in groups or independent:
+                if not prompt:
+                    continue
+                key = "solo-" + work["id"] if independent else pairs.get(pair)
+                if independent and key in reserved:
+                    key = "solo-" + digest(key.encode())[:40]
+                if not key:
+                    key = "auto-" + digest(encode(pair).encode())[:40]
+                    # The original group may since have changed its base recipe.
+                    while key in reserved:
+                        key = "auto-" + digest(key.encode())[:40]
             if key not in groups:
                 groups[key] = {
-                    "id": "", "name": work.get("style_name") or work.get("title") or "未命名画风",
-                    "prompt": prompt, "negative_prompt": negative, "works": [],
+                    "id": key,
+                    "implicit": True,
+                    "independent": independent,
+                    "name": (
+                        work.get("style_name") or work.get("title") or "未命名画风"
+                    )[:120],
+                    "prompt": prompt,
+                    "negative_prompt": negative,
+                    "works": [],
                 }
             groups[key]["works"].append(work)
         for key, group in groups.items():
             members = group["works"]
             if not members:
                 continue
-            # Never expose an unavailable cover (trash, hidden or reassigned).
-            # Put the cover first for every consumer, then keep newest-first order.
             cover = next((w for w in members if w["id"] == covers.get(key)), None)
             if cover is None:
                 cover = min(members, key=lambda w: w["created_at"])
             members.remove(cover)
             members.insert(0, cover)
-        return sorted(groups.values(), key=lambda item: (item["name"].casefold(), item["prompt"]))
+        return sorted(
+            groups.values(), key=lambda item: (item["name"].casefold(), item["prompt"])
+        )
+
+    def _catalogue(self, db):
+        return self._style_groups(db, self.rows(db), self.work_mode_in(db))
+
+    @staticmethod
+    def _put_style(db, item):
+        db.execute(
+            "INSERT INTO style_presets VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+            (item["id"], encode(item)),
+        )
+
+    @staticmethod
+    def _bind(db, work, key):
+        # An association is not a prompt edit. Leave the original recipe, name,
+        # timestamps and image bytes intact, including on merge and undo.
+        if work.get("style_id") != key or work.get("style_independent"):
+            work.update(style_id=key, style_independent=False)
+            db.execute(
+                "UPDATE works SET payload=? WHERE id=?", (encode(work), work["id"])
+            )
+
+    def _pin_group(self, db, group, *, bind_members=True):
+        key = group["id"]
+        if group.get("implicit"):
+            preset = {k: group[k] for k in ("id", "name", "prompt", "negative_prompt")}
+            preset["updated_at"] = now()
+            db.execute("INSERT INTO style_presets VALUES (?, ?)", (key, encode(preset)))
+        if bind_members:
+            for work in group["works"]:
+                self._bind(db, work, key)
+
+    def _associate(self, db, fields, previous=None):
+        if fields["style_independent"]:
+            fields["style_id"] = ""
+            return
+        key = fields["style_id"]
+        if (
+            key
+            and db.execute("SELECT 1 FROM style_presets WHERE id=?", (key,)).fetchone()
+        ):
+            return
+        if not key and not fields["style_prompt"] and not previous:
+            return
+        groups = self._catalogue(db)
+        group = next((g for g in groups if g["id"] == key), None)
+        if not key and previous and not previous.get("style_independent"):
+            group = next(
+                (
+                    g
+                    for g in groups
+                    if any(w["id"] == previous["id"] for w in g["works"])
+                ),
+                None,
+            )
+        if not group and not key:
+            from .style_matching import match_style
+
+            match = match_style(
+                groups, fields["style_prompt"], fields["negative_prompt"]
+            )
+            if match and match["auto"]:
+                group = next(g for g in groups if g["id"] == match["id"])
+        if group:
+            if group.get("implicit"):
+                if (
+                    not key
+                    and not previous
+                    and style_key(group["prompt"], group["negative_prompt"])
+                    == style_key(fields["style_prompt"], fields["negative_prompt"])
+                ):
+                    return  # unchanged recipe: no need to materialize a preset yet
+                self._pin_group(db, group, bind_members=bool(key or previous))
+            fields["style_id"] = group["id"]
+            if not fields["style_name"]:
+                fields["style_name"] = group["name"]
+        elif key:
+            # A preset can be deleted while a generation is running. Do not
+            # attach its results to another, possibly identical preset.
+            fields.update(style_id="", style_independent=True)
 
     def set_style_cover(self, work_id):
         with self.session(True) as db:
-            row = db.execute("SELECT payload FROM works WHERE id=?", (work_id,)).fetchone()
-            work = decode_work(row[0]) if row else None
-            if not work or work.get("deleted_at") or (self.work_mode_in(db) and hidden(work)):
-                raise HTTPException(404, "作品不可用")
-            if not work.get("style_prompt", "").strip():
+            group = next(
+                (
+                    g
+                    for g in self._catalogue(db)
+                    if any(w["id"] == work_id for w in g["works"])
+                ),
+                None,
+            )
+            if not group:
+                row = db.execute(
+                    "SELECT payload FROM works WHERE id=?", (work_id,)
+                ).fetchone()
+                work = decode_work(row[0]) if row else None
+                if (
+                    not work
+                    or work.get("deleted_at")
+                    or (self.work_mode_in(db) and hidden(work))
+                ):
+                    raise HTTPException(404, "作品不可用")
                 raise HTTPException(422, "请先为作品填写画风")
-            # A work-only group becomes a saved preset when the user pins its cover.
-            group = next(g for g in self._style_groups(db, [work], self.work_mode_in(db)) if g["works"])
-            key = group["id"] or uuid.uuid4().hex
-            preset = {
-                "id": key, "name": group["name"][:120], "prompt": group["prompt"],
-                "negative_prompt": group.get("negative_prompt", ""),
-                "cover_id": work_id, "updated_at": now(),
-            }
-            db.execute("INSERT INTO style_presets VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", (key, encode(preset)))
-            if work.get("style_id") != key:
-                work["style_id"] = key
-                self.save(db, work)
+            self._pin_group(db, group)
+            key = group["id"]
+            preset = {k: group[k] for k in ("id", "name", "prompt", "negative_prompt")}
+            self._put_style(db, {**preset, "cover_id": work_id, "updated_at": now()})
         return {"id": key, "cover_id": work_id}
 
     def save_style(self, data, key=None):
-        updating = bool(key)
         name = str(data.get("name", "")).strip()
         prompt = str(data.get("prompt", "")).strip()
         negative = str(data.get("negative_prompt", "")).strip()
@@ -306,21 +420,183 @@ class Store:
             raise HTTPException(422, "请检查画风名称和提示词长度")
         if not prompt:
             raise HTTPException(422, "画风正向提示词不能为空")
-        key = key or uuid.uuid4().hex
-        item = {"id": key, "name": name, "prompt": prompt, "negative_prompt": negative, "updated_at": now()}
+        item = {
+            "id": key or uuid.uuid4().hex,
+            "name": name,
+            "prompt": prompt,
+            "negative_prompt": negative,
+            "updated_at": now(),
+        }
         with self.session(True) as db:
-            exists = db.execute("SELECT payload FROM style_presets WHERE id=?", (key,)).fetchone()
-            if updating and exists is None:
-                raise HTTPException(404, "画风预设不存在")
-            if exists and (cover := json.loads(exists[0]).get("cover_id")):
-                item["cover_id"] = cover
-            db.execute("INSERT INTO style_presets VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", (key, encode(item)))
+            groups = self._catalogue(db)
+            if key:
+                group = next((g for g in groups if g["id"] == key), None)
+                if not group:
+                    raise HTTPException(404, "画风预设不存在")
+                # Include temporarily unavailable members before the base changes;
+                # they are never shown in the editor or included in suggestions.
+                complete = self._style_groups(
+                    db, self.rows(db), False, include_trash=True
+                )
+                members = next(
+                    (g["works"] for g in complete if g["id"] == key), group["works"]
+                )
+                self._pin_group(db, {**group, "works": members})
+                old = db.execute(
+                    "SELECT payload FROM style_presets WHERE id=?", (key,)
+                ).fetchone()
+                if cover := json.loads(old[0]).get("cover_id"):
+                    item["cover_id"] = cover
+            # Freeze prior membership before adding a second identical preset.
+            for group in groups:
+                if (
+                    group["id"] != key
+                    and not group.get("independent")
+                    and (not group.get("implicit") or key or data.get("separate"))
+                    and style_key(group["prompt"], group["negative_prompt"])
+                    == style_key(prompt, negative)
+                ):
+                    self._pin_group(db, group)
+            self._put_style(db, item)
         return item
 
     def delete_style(self, key):
         with self.session(True) as db:
             if not db.execute("DELETE FROM style_presets WHERE id=?", (key,)).rowcount:
                 raise HTTPException(404, "画风预设不存在")
+            for work in self.rows(db):
+                if work.get("style_id") == key:
+                    self._bind(db, work, "")
+        return {"ok": True}
+
+    @staticmethod
+    def _check_revision(db, revision):
+        current = db.execute(
+            "SELECT value FROM settings WHERE key='revision'"
+        ).fetchone()[0]
+        if current != revision:
+            raise HTTPException(409, "图库已有变化，请刷新后重新确认")
+        if Store.work_mode_in(db):
+            raise HTTPException(
+                409, "工作模式可能隐藏部分作品，请退出工作模式后整理画风"
+            )
+
+    def organize_styles(self, revision, source, target, work_ids, name):
+        with self.session(True) as db:
+            self._check_revision(db, revision)
+            groups = {g["id"]: g for g in self._catalogue(db)}
+            src, dest = groups.get(source), groups.get(target)
+            if not src or not src["works"] or source == target or (target and not dest):
+                raise HTTPException(422, "请选择要整理的画风和作品")
+            if dest:
+                if work_ids:
+                    raise HTTPException(422, "合并画风时不能指定部分作品")
+                key = dest["id"]
+                # A trashed member must still have a valid parent when restored.
+                complete = self._style_groups(
+                    db, self.rows(db), False, include_trash=True
+                )
+                moved = next(g["works"] for g in complete if g["id"] == source)
+                affected = moved + dest["works"]
+            else:
+                wanted = set(work_ids)
+                moved = [w for w in src["works"] if w["id"] in wanted]
+                if (
+                    not name.strip()
+                    or not moved
+                    or len(moved) != len(wanted)
+                    or len(moved) == len(src["works"])
+                ):
+                    raise HTTPException(
+                        422, "请填写新画风名称，并在原画风中保留至少一幅作品"
+                    )
+                base = next((w for w in moved if w["style_prompt"]), None)
+                if not base:
+                    raise HTTPException(422, "新画风需要一幅有风格正向词的作品")
+                key = uuid.uuid4().hex
+                affected = list(src["works"])
+                # Pin an unrelated legacy group if it has the new base recipe.
+                # Otherwise creating the preset would silently claim its works.
+                pair = style_key(base["style_prompt"], base["negative_prompt"])
+                collisions = [
+                    g
+                    for g in groups.values()
+                    if g["id"] != source
+                    and not g.get("independent")
+                    and style_key(g["prompt"], g["negative_prompt"]) == pair
+                ]
+                for group in collisions:
+                    affected.extend(group["works"])
+            keys = [source, key]
+            if not dest:
+                keys.extend(g["id"] for g in collisions if g.get("implicit"))
+            undo = {
+                "revision": str(int(revision) + 1),
+                "token": secrets.token_hex(16),
+                "works": [
+                    [w["id"], w.get("style_id", ""), w.get("style_independent", False)]
+                    for w in affected
+                ],
+                "keys": keys,
+                "presets": list(
+                    db.execute(
+                        "SELECT id,payload FROM style_presets WHERE id IN (?,?)",
+                        (source, key),
+                    )
+                ),
+            }
+            if dest:
+                self._pin_group(db, dest)
+                if dest["works"]:
+                    # An older incoming work must not replace the main cover.
+                    db.execute(
+                        "UPDATE style_presets SET payload=json_insert(payload, '$.cover_id', ?) WHERE id=?",
+                        (dest["works"][0]["id"], key),
+                    )
+                db.execute("DELETE FROM style_presets WHERE id=?", (source,))
+            else:
+                self._pin_group(db, src)
+                for group in collisions:
+                    self._pin_group(db, group)
+                self._put_style(
+                    db,
+                    {
+                        "id": key,
+                        "name": name.strip(),
+                        "prompt": base["style_prompt"],
+                        "negative_prompt": base["negative_prompt"],
+                        "updated_at": now(),
+                    },
+                )
+            for work in moved:
+                self._bind(db, work, key)
+            db.execute(
+                "INSERT OR REPLACE INTO settings VALUES ('style_undo', ?)",
+                (encode(undo),),
+            )
+            return {"id": key, "token": undo["token"]}
+
+    def undo_styles(self, token):
+        with self.session(True) as db:
+            row = db.execute(
+                "SELECT value FROM settings WHERE key='style_undo'"
+            ).fetchone()
+            undo = json.loads(row[0]) if row else None
+            if not undo or undo["token"] != token:
+                raise HTTPException(409, "该次整理已无法撤销")
+            self._check_revision(db, undo["revision"])
+            db.executemany(
+                "DELETE FROM style_presets WHERE id=?", [(k,) for k in undo["keys"]]
+            )
+            db.executemany("INSERT INTO style_presets VALUES (?,?)", undo["presets"])
+            works = {w["id"]: w for w in self.rows(db)}
+            for work_id, parent, independent in undo["works"]:
+                work = works[work_id]
+                work.update(style_id=parent, style_independent=independent)
+                db.execute(
+                    "UPDATE works SET payload=? WHERE id=?", (encode(work), work_id)
+                )
+            db.execute("DELETE FROM settings WHERE key='style_undo'")
         return {"ok": True}
 
     def snapshot(self):
@@ -416,6 +692,8 @@ class Store:
             raise HTTPException(409, f"文件内容完全相同：《{prev['title']}》{msg}")
         info, thumb, defaults = inspect_image(raw)
         fields = validate({**defaults, **data})
+        if not restoring:
+            self._associate(db, fields)
         if fields["character_name"] and character_auto and not restoring:
             fields["character_name"] = match_character(
                 fields["character_name"], character_names(db)
@@ -487,6 +765,9 @@ class Store:
                     else:
                         patch = fields
                     updated = validate({**metadata_of(w), **patch})
+                    if any(updated[k] != w.get(k, False if k == "style_independent" else "")
+                           for k in ("style_id", "style_independent", "style_prompt", "negative_prompt")):
+                        self._associate(db, updated, w)
                     character = updated["character_name"]
                     if (
                         character_auto

@@ -1,3 +1,4 @@
+import { StyleBinding } from './StyleVariants'
 import { SplitDialog, SplitStatus, pair, recognize, splitPair, type Split, type Pair, type Preview } from './PromptSplit'
 import { merged } from './assembly'
 import { useEffect, useRef, useState } from 'react'
@@ -69,7 +70,7 @@ const initial = (d: Draft): Entry => {
   const f = { ...blank, character_name: d.character || '' }
   if (d.template) {
     const { style_name, style_prompt, positive_prompt, negative_prompt, model, params } = d.template
-    Object.assign(f, { style_id: d.template.style_id || '', style_name, style_prompt, positive_prompt, negative_prompt, model, params })
+    Object.assign(f, { style_id: d.template.style_id || '', style_independent: !!d.template.style_independent, style_name, style_prompt, positive_prompt, negative_prompt, model, params })
   }
   if (d.work)
     for (const k of Object.keys(blank) as (keyof Fields)[])
@@ -142,14 +143,6 @@ const promptKey = (text: string) =>
   promptParts(text)
     .map((part) => part.toLocaleLowerCase().replace(/\s+/g, ' '))
     .join('\u001f')
-function exactStyle(text: string, styles: Style[], negative = '') {
-  const key = promptKey(text)
-  const matches = key ? styles.filter((style) => promptKey(style.prompt) === key) : []
-  if (matches.length === 1) return matches[0]
-  const negativeKey = promptKey(negative)
-  const paired = matches.filter((style) => promptKey(style.negative_prompt || '') === negativeKey)
-  return paired.length === 1 ? paired[0] : undefined
-}
 function fillPreview(entry: Entry, preview: Preview, split: Split, styles: Style[]): Entry {
   const { history, fields } = preview
   const source = { ...fields, ...history }
@@ -159,7 +152,7 @@ function fillPreview(entry: Entry, preview: Preview, split: Split, styles: Style
     const k = key as keyof Fields
     if (entry.touched?.[k]) return false
     if (k === 'focus') return entry.fields.focus === 50
-    if (protectedPair && (k === 'style_id' || k === 'style_name' || k === 'style_prompt')) return false
+    if (protectedPair && (k === 'style_independent' || k === 'style_id' || k === 'style_name' || k === 'style_prompt')) return false
     return !entry.fields[k]
   }))
   const values = { ...entry.fields, ...filled }
@@ -220,6 +213,7 @@ export function Editor({
     [confirm, ask] = useState(''),
     [progress, saving] = useState(-1),
     [over, hover] = useState(false)
+  const [linkOnly, setLinkOnly] = useState(false)
   const [review, setReview] = useState<Split | null>(null)
   const [rechecking, setRechecking] = useState(false)
   const busy = progress >= 0 || rechecking
@@ -229,7 +223,9 @@ export function Editor({
   const urls = useRef(new Set<string>())
   const body = useRef<HTMLDivElement>(null)
   const styles = snapshot.styles?.length ? snapshot.styles : groupStyles(snapshot.works.filter((w) => !w.deleted_at))
-  const boundStyle = v.style_id && styles.find((s) => s.id === v.style_id)
+  const boundStyle = v.style_independent ? undefined : v.style_id
+    ? styles.find(s => s.id === v.style_id)
+    : draft.work && styles.find(s => s.id && !s.independent && s.works.some(w => w.id === draft.work!.id))
   const allTags = [...new Set(snapshot.works.filter((w) => !w.deleted_at).flatMap((w) => w.tags))]
   const patch = (changes: Partial<Fields>, extra: Partial<Entry> = {}) => {
     mark(true)
@@ -411,6 +407,7 @@ export function Editor({
         fields: {
           ...e.fields,
           style_id: v.style_id,
+          style_independent: v.style_independent,
           style_name: v.style_name,
           style_prompt: v.style_prompt,
           negative_prompt: v.negative_prompt,
@@ -626,7 +623,7 @@ export function Editor({
               <div className="spread">
                 <label htmlFor="style-name">画风名称</label>
                 {editing && <button type="button" className="link recheck" onClick={recheck}><ScanText />重新识别</button>}
-                <button disabled={!styles.length} className="link" onClick={() => setPicker(!picker)}>
+                <button disabled={!styles.length} className="link" onClick={() => {setLinkOnly(!!v.style_prompt.trim() || !!v.negative_prompt.trim()); setPicker(!picker)}}>
                   <SwatchBook />
                   从画风库选择
                   <ChevronDown />
@@ -639,22 +636,23 @@ export function Editor({
                 onChange={(e) => patch({ style_name: e.target.value })}
                 placeholder="例如：日系水彩"
               />
-              {boundStyle && (
-                <button type="button" className="link style-unbind" onClick={() => patch({ style_id: '' })}>
-                  已关联「{boundStyle.name}」 · 解除关联
-                </button>
-              )}
+              <StyleBinding key={entry.key + v.style_id} style={boundStyle} fields={v} patch={patch}/>
               {picker && (
                 <div className="popover styles-menu">
                   <div className="spread">
                     <b>使用已有画风</b>
                     <Close close={() => setPicker(false)} />
                   </div>
+                  <div className="link-mode">
+                    <button type="button" aria-pressed={linkOnly} onClick={() => setLinkOnly(true)}>仅关联 · 保留原词</button>
+                    <button type="button" aria-pressed={!linkOnly} onClick={() => setLinkOnly(false)}>使用配方 · 替换正反词</button>
+                  </div>
                   {styles.map((s) => (
                     <button
                       key={styleKey(s)}
                       onClick={() => {
-                        patch({ style_id: s.id || '', style_prompt: s.prompt, style_name: s.name, negative_prompt: s.negative_prompt || '' })
+                        patch({ style_id: s.id || '', style_independent: false, style_name: s.name,
+                          ...(!linkOnly && {style_prompt: s.prompt, negative_prompt: s.negative_prompt || ''}) })
                         setPicker(false)
                       }}
                     >
@@ -701,14 +699,7 @@ export function Editor({
                   }}
                   onChange={(e) => {
                     const value = e.target.value
-                    if (key === 'style_prompt') {
-                      const known = exactStyle(value, styles, v.negative_prompt)
-                      patch({
-                        style_prompt: value,
-                        style_id: value.trim() ? (known?.id || v.style_id) : '',
-                        ...(known && !v.style_name.trim() ? { style_name: known.name } : {}),
-                      })
-                    } else patch({ [key]: value })
+                    patch({ [key]: value })
                   }}
                 />
               </div>
@@ -867,6 +858,10 @@ export function Editor({
             raw: review.raw, offsets: review.offsets, at, reverse, reason: 'manual',
           }
           if (next.style_id && !styles.some(s => s.id === next.style_id)) next.style_id = ''
+          if ((boundStyle && (editing || entry.touched?.style_id)) || v.style_independent) {
+            next.style_id = v.style_id
+            next.style_name = v.style_name
+          }
           patch(next, { undoSplit: pair(v), applied: !reset, adjusted: false, split })
           setReview(null)
         }} />

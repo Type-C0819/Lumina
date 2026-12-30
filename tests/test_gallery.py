@@ -126,12 +126,14 @@ class GalleryTest(unittest.TestCase):
             ("ink\nwash", "blur\nlogo"),
             ("ink\n1.2::wash::", "blur\ntext"),
         ]
-        for i, (positive, negative) in enumerate(pairs):
-            result = self.add(
-                picture(index=str(i)), style_name="墨绘",
-                style_prompt=positive, negative_prompt=negative,
-            )
-            self.assertEqual(result.status_code, 201, result.text)
+        # Simulate a pre-upgrade library: restoring it must NOT apply the new
+        # import matcher to existing groups, including negative-only variants.
+        store = self.app.state.store
+        with store.session(True) as db:
+            for i, (positive, negative) in enumerate(pairs):
+                store._add(db, picture(index=str(i)), "old.png", {
+                    "style_name": "墨绘", "style_prompt": positive, "negative_prompt": negative,
+                }, "local", restoring=True)
         preset = self.local("styles", json={
             "name": "墨绘预设", "prompt": "ink\rwash", "negative_prompt": "blur\rtext",
         }).json()

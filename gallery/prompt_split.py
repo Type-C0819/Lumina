@@ -182,7 +182,7 @@ class Library:
         # Editing an associated work can leave it with a different, reusable variant.
         # Learn only from saved examples, without treating variants as the preset itself.
         seen = {style["prompt"] for style in styles}
-        yield from styles
+        yield from (s for s in styles if not s.get("independent"))
         for style in styles:
             for work in style.get("works", ()):
                 prompt = work["style_prompt"]
