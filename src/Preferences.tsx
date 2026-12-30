@@ -1,3 +1,4 @@
+import { desktop, desktopAction } from './desktop'
 import { Select } from './Select'
 import { orbDefaults, useAssembly } from './assembly'
 import { useRef, useState } from 'react'
@@ -7,6 +8,11 @@ import {
   Bot,
   Database,
   HardDrive,
+  AppWindow,
+  FolderOpen,
+  Globe,
+  MonitorDown,
+  SquareArrowOutUpRight,
   LoaderCircle,
   Monitor,
   WandSparkles,
@@ -166,9 +172,49 @@ export function Preferences({
               {t}
             </button>
           ))}
+          {desktop && (
+            <button disabled={busy} onClick={() => choose(5)} className={tab === 5 ? 'active' : ''}>
+              <AppWindow />桌面应用
+            </button>
+          )}
         </div>
         <div className="pref-content" key={tab}>
-          <h2>{tabs[tab][0]}</h2>
+          <h2>{tab === 5 ? '桌面应用' : tabs[tab][0]}</h2>
+          {tab === 5 && desktop && (
+            <>
+              <div className="disk">
+                <Globe />
+                <div>
+                  <b>在浏览器中使用同一图库</b>
+                  <small>{location.origin}</small>
+                </div>
+                <CopyButton text={location.origin} title="复制网页版地址" />
+              </div>
+              <p>两端共享作品、收藏和工作模式，草稿各自保留。只打开网页时，离开桌面版请选「收至托盘」；单独启动 Web 版后，两端可分别退出。</p>
+              <div className="api-actions">
+                <button className="primary" onClick={() => desktopAction('browser')}>
+                  <Globe />打开网页版
+                </button>
+                <button className="subtle" onClick={() => desktopAction('folder')}>
+                  <FolderOpen />打开数据目录
+                </button>
+              </div>
+              <h3>窗口与启动</h3>
+              <div className="api-actions">
+                <button className="subtle" onClick={() => desktopAction('shortcut')}>
+                  <SquareArrowOutUpRight />创建桌面快捷方式
+                </button>
+                <button className="subtle" onClick={() => desktopAction('tray')}>
+                  <MonitorDown />收至托盘
+                </button>
+              </div>
+              <h3>桌面快捷键</h3>
+              <div className="endpoints">
+                <code>Ctrl + O</code>选择图片导入<code>Ctrl + 1～5</code>切换顶部栏目
+                <code>Ctrl + ,</code>打开设置<code>F11</code>切换全屏
+              </div>
+            </>
+          )}
           {tab === 0 && (
             <>
               <Toggle
@@ -316,7 +362,7 @@ export function Preferences({
                 onClick={() =>
                   task(async () => {
                     await backup()
-                    notify('备份已交给浏览器下载')
+                    notify('已请求保存备份，请确认保存位置')
                   })
                 }
               >

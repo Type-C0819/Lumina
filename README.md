@@ -24,7 +24,7 @@ Lumina 把 AI 作品的原图、提示词和生成参数保存在一起。想复
 
 ## 工作模式
 
-点击顶部公文包图标，或在「设置 → 画廊偏好」开启。绿色盾牌表示已开启。工作模式会随图库保存，同一浏览器的画廊标签页同步切换。切换前请保存未提交的编辑；打开的查看器、临时提示词组合和表单会重置。退出需确认，原图、提示词和书签不会被删除。
+点击顶部公文包图标，或在「设置 → 画廊偏好」开启。绿色盾牌表示已开启。工作模式保存在图库中，桌面窗口和浏览器会自动同步。切换前请保存未提交的编辑；打开的查看器、临时提示词组合和表单会重置。退出需确认，原图、提示词和书签不会被删除。
 
 - 画廊、精选、收藏、画风库、回收站、生图历史和候选图按作品资料过滤。公共法典隐藏成人向分类，搜索、书签、编辑器查词和「我的词库」也会过滤相关条目。
 - 本地检查分类、文件名、标题、标签、备注、画风和正向提示词等，不把反向提示词里的排除项当作成人标记。**不分析图片像素，可能漏判或误判**。可在作品编辑器勾选「工作模式隐藏」，或批量添加 `NSFW` 标签；个人词条可在备注中写 `NSFW`。
@@ -32,7 +32,20 @@ Lumina 把 AI 作品的原图、提示词和生成参数保存在一起。想复
 
 ## 使用 Windows 版
 
-如果拿到的是 `Lumina.zip`，将它完整解压到可写目录，双击 `Lumina.exe`。无需安装 Python 或 Node.js。关闭浏览器不会停止服务，退出时请右键系统托盘图标，选择「退出画廊服务」。
+两个压缩包都能单独使用，不需要安装 Python 或 Node.js。解压到可写目录运行，升级前请先退出旧版托盘服务并备份 `data/`。
+
+| 版本 | 压缩包 | 启动方式 |
+| --- | --- | --- |
+| 桌面版 | `Lumina-Desktop.zip` | 双击 `Lumina.exe`，使用独立 Windows 窗口，需要 Microsoft Edge WebView2 运行时。再次启动会唤醒已有窗口。 |
+| Web 版 | `Lumina-Web.zip` | 双击 `Lumina-Web.exe`，在默认浏览器打开，不需要 WebView2。关闭网页不停止服务，退出请用托盘菜单「退出 Web 版」。 |
+
+**同时使用**：将两个 EXE 放在同一文件夹，分别双击，启动顺序不限。两端共用一个本机服务和同一份 `data/`，可分别从各自的托盘退出，最后一端退出时才停止服务。先启动的程序提供本次会话的静态资源、内置词典和生图服务，请使用同一次打包的两个版本。分开放置时可给两个程序指定相同的 `LUMINA_DATA` 绝对路径与 `LUMINA_PORT`；不同图库需使用不同端口。
+
+- **仅从桌面版临时访问网页**：用托盘「在浏览器中打开」或「设置 → 桌面应用 → 打开网页版」，不必再装 Web 版。此时网页本身不持有服务，离开桌面窗口请选择「收至托盘」。
+- **桌面操作**：在「设置 → 桌面应用」创建快捷方式、打开数据目录或收至托盘。Ctrl+O 导入图片，Ctrl+1～5 切换栏目，Ctrl+, 打开设置，F11 切换全屏。
+- **退出和托盘**：点 × 或按 Alt+F4 可选「收至托盘」「直接退出」或「取消」。双击桌面版托盘图标恢复窗口；右键选「退出画廊」不再弹出选择框。最后一端退出时会保护进行中的生图和未写入历史的候选图。
+- **其他启动方式**：`--tray` 隐藏启动；`--browser` 以 Web 版方式运行；`--no-browser` 只启动本机服务；`--mcp` 通过 stdio 运行。WebView2 不可用时也可执行 `.\Lumina.exe --browser`。
+- **数据**：作品、收藏、词库、工作模式和生图任务共享。窗口位置和 WebView2 配置存于 `%LOCALAPPDATA%\Lumina`，按图库路径和端口隔离。组装方案、工坊草稿、词典书签和视图偏好由两端分别保存，不在图库 ZIP 里。请避免两端同时修改同一条目。
 
 首次打开是空图库。想先试用，可在「设置 → 画廊偏好 → 内置示例」中选择「始终显示」，查看 24 幅示例。具体操作见[随包说明](友享版说明.txt)和[使用指南](docs/使用指南.md)。
 
@@ -57,7 +70,7 @@ npm.cmd run build
 .\.venv\Scripts\python.exe start.py
 ```
 
-浏览器会打开 `http://127.0.0.1:39217/`。看到画廊和示例图即表示启动成功。不要直接打开 `dist/index.html`。再次运行可双击 `启动画廊.bat`，在终端按 `Ctrl+C` 退出。启动前请先退出同端口的旧版托盘服务。
+Windows 默认显示独立桌面窗口，也可双击 `启动画廊.bat`。在另一个终端运行 `.\.venv\Scripts\python.exe start_web.py` 可同时使用 Web 版。其他系统或指定 `--browser` 时改用浏览器打开 `http://127.0.0.1:39217/`。不要直接打开 `dist/index.html`。启动前请先退出同端口的旧版托盘服务。
 
 ### 修改前端与后端
 
@@ -94,6 +107,7 @@ npm.cmd run build
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover tests -v
 $env:Path = "$PWD\.venv\Scripts;$env:Path"
+npm.cmd run test:ui -- dual.spec
 npm.cmd run test:ui -- gallery.spec
 npm.cmd run test:ui -- titles.spec
 npm.cmd run test:ui -- generator.spec
@@ -113,7 +127,14 @@ npm.cmd run test:ui -- lexicon.spec
 
 默认只打包 Grimoire 配方。需要完整词典时，在脚本命令末尾加上 `-IncludeDanbooru`。脚本会把所选词典的许可原文嵌入 EXE，并在 ZIP 中附上可单独阅读的副本。
 
-脚本会构建前端，从指定的词典快照重建发布索引，默认生成 `发布\Lumina.exe` 和 `发布\Lumina.zip`。如果指定了 `-OutputDir`，压缩包会随 EXE 一起放到该目录；也可以用 `-ZipPath` 单独指定相对于项目根目录的压缩包路径。脚本不读取开发者的图库或已有词典数据库。只分发生成的 ZIP，不要打包整个工作目录。发布文件适合放在 GitHub Releases，不随源码提交。
+脚本只构建一次前端和词典索引，默认在 `发布\` 下同时生成 `Lumina.exe`、`Lumina-Desktop.zip` 与 `Lumina-Web.exe`、`Lumina-Web.zip`。Web 版使用单独入口并排除桌面运行组件。两个 ZIP 各只含对应的 EXE、说明和许可。可用 `-OutputDir` 指定输出目录；如果只需单端，使用 `-Edition Desktop` 或 `-Edition Web`，此时可以另设 `-ZipPath`。例如：
+
+```powershell
+.\package_windows.ps1 -Python .\.venv\Scripts\python.exe -IncludeDanbooru -OutputDir '发布\双端版'
+.\package_windows.ps1 -Python .\.venv\Scripts\python.exe -Edition Web -ZipPath '发布\仅网页版.zip'
+```
+
+脚本不读取开发者的图库或已有词典数据库。只分发生成的 ZIP，不要打包整个工作目录。发布文件适合放在 GitHub Releases，不随源码提交。
 
 ## 素材与许可
 

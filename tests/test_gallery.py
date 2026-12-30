@@ -79,6 +79,20 @@ class GalleryTest(unittest.TestCase):
         self.assertEqual(self.state()["styles"], original["styles"])
         self.assertEqual(len(self.client.get("/local/personal-prompts", headers=UI).json()), 2)
 
+    def test_wall_thumbnail_preserves_bytes_privacy_and_range_requests(self):
+        work = self.add(title="缩略图").json()
+        url = f"/local/image/{work['id']}/thumb"
+        path = Path(self.directory.name) / "thumbnails" / (work["id"] + ".webp")
+        expected = path.read_bytes()
+        response = self.client.get(url)
+        self.assertEqual(response.content, expected)
+        self.assertEqual(response.headers["content-type"], "image/webp")
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        partial = self.client.get(url, headers={"Range": "bytes=0-9"})
+        self.assertEqual((partial.status_code, partial.content), (206, expected[:10]))
+        path.unlink()
+        self.assertEqual(self.client.get(url).status_code, 404)
+
     def test_metadata_and_persistence(self):
         self.assertEqual(len(self.state()["works"]), 24)
         preview = self.local("preview", files={"file": ("flower.png", self.raw)}).json()

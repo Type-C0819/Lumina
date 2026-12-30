@@ -399,7 +399,9 @@
   gap: 15px;
 }
 .viewer::backdrop {
-  background: #090a0ff7;
+  /* The viewer fully covers the gallery. Do not blur the hidden page. */
+  background: #090a0f;
+  backdrop-filter: none;
 }
 .viewer .panel {
   width: 100vw;

@@ -131,7 +131,7 @@ function PersonalLibrary({
   add: (fields: Prompts, title: string) => void
   apply: Props['apply']
 }) {
-  const { notify } = useGallery()
+  const { notify, snapshot } = useGallery()
   const [items, setItems] = useState<PersonalPrompt[]>([])
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState<PersonalPrompt | Omit<PersonalPrompt, 'id'> | null>(null)
@@ -151,7 +151,7 @@ function PersonalLibrary({
   useEffect(() => {
     const timer = setTimeout(() => void load(query), query ? 140 : 0)
     return () => clearTimeout(timer)
-  }, [query])
+  }, [query, snapshot.revision])
   async function save() {
     if (!draft || busy) return
     setBusy(true)

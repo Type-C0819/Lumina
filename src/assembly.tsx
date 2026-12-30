@@ -147,7 +147,7 @@ function useWorkspace(send: (fields: Prompts) => boolean) {
   useEffect(() => {
     function full() {
       warn(true)
-      notify('浏览器存储空间不足，当前草稿仅保留在本次会话中')
+      notify('本地存储不可用，当前草稿仅保留在本次会话中')
     }
     window.addEventListener('lumina:storage-error', full)
     return () => window.removeEventListener('lumina:storage-error', full)

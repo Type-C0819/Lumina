@@ -9,9 +9,11 @@ import urllib.error
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
 from unittest.mock import Mock, patch
-from fastapi import HTTPException
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -31,6 +33,108 @@ def png():
 
 
 class ImageTransportTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name)
+        self.log = self.directory / "generation-transfer.log"
+
+    def records(self):
+        return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
+
+    def test_keep_alive_on_wire_respects_proxy_and_bypass_for_each_request(self):
+        # Stub only the connection, after urllib chooses the route and before
+        # http.client serializes the request. Checking Request.headers alone
+        # would miss urllib's unconditional Connection: close override.
+        routes, sockets = [], []
+
+        def connect(conn):
+            routes.append((conn.host, conn.port, conn._tunnel_host))
+            sock = Mock()
+            sock.makefile.return_value = io.BytesIO(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            sockets.append(sock)
+            conn.sock = sock
+
+        proxy = "http://127.0.0.1:7897"
+        with (
+            patch("urllib.request.getproxies", return_value={"https": proxy, "http": proxy}) as proxies,
+            patch("urllib.request.proxy_bypass", side_effect=lambda host: host == "skip.example"),
+            patch.object(http.client.HTTPConnection, "connect", connect),
+            patch.object(http.client.HTTPSConnection, "connect", connect),
+        ):
+            for host in ("https://relay.example", "https://skip.example", "http://127.0.0.1:5678", "https://off.example"):
+                if host == "https://off.example":
+                    proxies.return_value = {}
+                _, raw = generator.request(host + "/generate", "private-key", {"input": "private-text"}, log_dir=self.directory)
+                self.assertEqual(raw, b"ok")
+        self.assertEqual(routes, [
+            ("127.0.0.1", 7897, "relay.example"), ("skip.example", 443, None),
+            ("127.0.0.1", 5678, None), ("off.example", 443, None),
+        ])
+        for sock in sockets:
+            headers = sock.sendall.call_args_list[0].args[0].lower().split(b"\r\n")
+            self.assertEqual([h for h in headers if h.startswith(b"connection:")], [b"connection: keep-alive"])
+            self.assertTrue(sock.makefile.return_value.closed)
+        records = self.records()
+        self.assertEqual([r["initial_proxy"] for r in records], [True, False, False, False])
+        for r in records:
+            self.assertEqual((r["operation"], r["status"], r["outcome"], r["received"]), ("generate", 200, "ok", 2))
+            self.assertIsNotNone(datetime.fromisoformat(r["started_at"]).tzinfo)
+            self.assertGreaterEqual(r["elapsed_ms"], r["headers_ms"])
+        self.assertNotRegex(self.log.read_text(), r"private|example|7897|5678|Bearer")
+
+    def test_download_redirect_rechecks_local_bypass_and_never_logs_signed_urls(self):
+        routes = []
+        responses = iter([
+            b"HTTP/1.1 302 Found\r\nLocation: http://localhost:4040/secret\r\nContent-Length: 0\r\n\r\n",
+            b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+        ])
+
+        def connect(conn):
+            routes.append((conn.host, conn.port))
+            conn.sock = Mock()
+            conn.sock.makefile.return_value = io.BytesIO(next(responses))
+
+        with (
+            patch("urllib.request.getproxies", return_value={"http": "http://proxy.example:8765"}),
+            patch("urllib.request.proxy_bypass", return_value=False),
+            patch.object(http.client.HTTPConnection, "connect", connect),
+        ):
+            data = generator.image_bytes({"url": "http://cdn.example/foo?token=private"}, log_dir=self.directory)
+        self.assertEqual(data, b"abc")
+        self.assertEqual(routes, [("proxy.example", 8765), ("localhost", 4040)])
+        record, = self.records()
+        self.assertEqual((record["operation"], record["received"], record["chunked"]), ("download", 3, True))
+        self.assertNotRegex(self.log.read_text(), r"token|private|secret|example|localhost|abc")
+
+    def test_post_never_follows_redirect_or_logs_error_body(self):
+        sock = Mock()
+        sock.makefile.return_value = io.BytesIO(
+            b"HTTP/1.1 302 Found\r\nLocation: http://localhost/secret\r\nContent-Length: 7\r\n\r\nprivate"
+        )
+        with patch("socket.create_connection", return_value=sock) as connect, self.assertRaisesRegex(HTTPException, "HTTP 302"):
+            generator.request("http://localhost/generate", "private-key", {"prompt": "hidden"}, follow=True, log_dir=self.directory)
+        connect.assert_called_once()
+        self.assertTrue(sock.makefile.return_value.closed)
+        record, = self.records()
+        self.assertEqual((record["status"], record["outcome"], record["received"]), (302, "HTTPError", 7))
+        self.assertNotRegex(self.log.read_text(), r"private|secret|hidden|localhost")
+
+    def test_diagnostic_log_is_bounded_and_io_failure_cannot_lose_a_response(self):
+        with patch.object(generator, "_LOG_LIMIT", 10):
+            for count in (1, 2, 3):
+                generator._log_transfer(self.directory, {"n": count})
+        self.assertEqual(self.records(), [{"n": 3}])
+        previous = self.directory / "generation-transfer.previous.log"
+        self.assertEqual(json.loads(previous.read_text()), {"n": 2})
+        sock = Mock()
+        sock.makefile.return_value = io.BytesIO(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+        with patch("socket.create_connection", return_value=sock) as connect:
+            # A file, not a directory: the log cannot be written here.
+            _, result = generator.request("http://localhost/", "", {"input": "a"}, log_dir=self.log)
+        self.assertEqual(result, b"ok")
+        connect.assert_called_once()
+
     def test_remote_provider_uses_system_proxy_but_local_stays_direct(self):
         proxies = {"https": "http://127.0.0.1:7897", "http": "http://127.0.0.1:7897"}
         with patch("urllib.request.getproxies", return_value=proxies):
@@ -51,25 +155,35 @@ class ImageTransportTest(unittest.TestCase):
             with patch("gallery.generator._opener") as opener:
                 opener.return_value.open.return_value = response
                 with self.assertRaises(HTTPException) as caught:
-                    generator.request("https://relay.example/", "secret", {"input": "test"}, progress=progress.append)
+                    generator.request("https://relay.example/", "secret", {"input": "test"}, progress=progress.append, log_dir=self.directory)
                 self.assertIn("数据传输中断，已收到 3 字节", caught.exception.detail)
                 self.assertEqual(progress, [None, 0, 3])
                 opener.return_value.open.assert_called_once()
+        records = self.records()
+        self.assertEqual([(r["expected"], r["received"], r["chunked"]) for r in records], [(16, 3, False), (None, 3, True)])
+        self.assertEqual([r["outcome"] for r in records], ["IncompleteRead", "IncompleteRead"])
+        self.assertNotRegex(self.log.read_text(), r"secret|test|relay|abc")
 
     def test_transfer_timeout_is_distinct_from_waiting_for_headers(self):
         with patch("gallery.generator._opener") as opener:
             send = opener.return_value.open
-            send.side_effect = urllib.error.URLError(TimeoutError())
+            send.side_effect = urllib.error.URLError(TimeoutError(110, "private relay details"))
             with self.assertRaisesRegex(HTTPException, "等待响应超时"):
-                generator.request("https://relay.example/", "secret", {"input": "test"})
+                generator.request("https://relay.example/", "secret", {"input": "test"}, log_dir=self.directory)
             send.assert_called_once()
             send.reset_mock(side_effect=True)
             response = send.return_value.__enter__.return_value
             response.length = None
+            response.chunked = True
+            response.status = 200
             response.read1.side_effect = [b"x" * 1024, TimeoutError()]
             with self.assertRaisesRegex(HTTPException, "接收数据超时，已收到 1,024 字节"):
-                generator.request("https://relay.example/", "secret", {"input": "test"})
+                generator.request("https://relay.example/", "secret", {"input": "test"}, log_dir=self.directory)
             send.assert_called_once()
+        first, second = self.records()
+        self.assertEqual((first["outcome"], first["error_number"], first["received"]), ("TimeoutError", 110, None))
+        self.assertEqual((second["outcome"], second["status"], second["received"]), ("TimeoutError", 200, 1024))
+        self.assertNotRegex(self.log.read_text(), r"private|relay|secret|test")
 
 
 class PersonalAssetsTest(unittest.TestCase):
@@ -170,9 +284,11 @@ class PersonalAssetsTest(unittest.TestCase):
         error = urllib.error.HTTPError("https://relay.example/ai/generate-image", 403, "Forbidden", {"Content-Type": "application/json"}, io.BytesIO(body))
         opener = Mock()
         opener.open.side_effect = error
-        with patch("gallery.generator.urllib.request.build_opener", return_value=opener):
-            with self.assertRaises(HTTPException) as caught:
-                generator.request("https://relay.example/ai/generate-image", "relay-secret", {"input": "safe"})
+        with patch("gallery.generator.urllib.request.build_opener", return_value=opener), self.assertRaises(HTTPException) as caught:
+            generator.request("https://relay.example/ai/generate-image", "relay-secret", {"input": "safe"}, log_dir=self.store.path)
+        log = (self.store.path / "generation-transfer.log").read_text(encoding="utf-8")
+        self.assertEqual(json.loads(log)["status"], 403)
+        self.assertNotRegex(log, r"forbidden|relay|secret|permitted|safe")
         message = str(caught.exception)
         self.assertEqual(opener.open.call_args.args[0].get_header("User-agent"), "Lumina-Gallery/1.0")
         self.assertIn("HTTP 403", message)
@@ -251,6 +367,7 @@ class PersonalAssetsTest(unittest.TestCase):
                 self.assertTrue(started.wait(3))
                 running = self.client.get(status, headers=UI).json()
                 self.assertEqual((running["state"], running["received"]), ("running", 123))
+                self.assertEqual(self.app.state.prepare_desktop_exit(), "running")
                 self.assertEqual(submit().status_code, 409)
             finally:
                 finish.set()
@@ -383,6 +500,7 @@ class PersonalAssetsTest(unittest.TestCase):
             send.assert_called_once()
         ticket = result["preview_id"]
         self.assertIsNone(result["previews"][0]["history_id"])
+        self.assertEqual(self.app.state.prepare_desktop_exit(), "unsaved")
         self.assertEqual(self.client.get(f"/local/generator/previews/{ticket}", headers=UI).json(), preview["metadata"])
         data = {"preview_id": ticket, "selected_indices": [0], "finish": False, "fields": {"title": " "}}
         self.assertEqual(self.client.post("/local/generator/save", headers=UI, json=data).status_code, 422)
@@ -407,6 +525,13 @@ class PersonalAssetsTest(unittest.TestCase):
         self.assertEqual(restored.personal_prompts()[0]["name"], "Pose")
         self.assertEqual(restored.personal_prompts()[0]["slot"], "negative_prompt")
 
+    def test_desktop_exit_blocks_late_paid_submissions(self):
+        self.assertIsNone(self.app.state.prepare_desktop_exit())
+        with patch("gallery.generator.generate") as send:
+            result = self.client.post("/local/generator/generate", headers=UI, json={"positive_prompt": "test"})
+            self.assertEqual(result.status_code, 503)
+            send.assert_not_called()
+
     def test_full_backup_preserves_personal_library_and_paired_styles(self):
         image = png()
         self.store.add(image, "sample.png", {"title": "sample"}, "local")
@@ -423,7 +548,7 @@ class PersonalAssetsTest(unittest.TestCase):
 
     def test_mcp_tools_use_same_style_and_character_assets(self):
         style = self.store.save_style({"name": "Night", "prompt": "night palette", "negative_prompt": "washed out"})
-        char = self.store.save_personal_prompt({"name": "Ari", "kind": "character", "positive_prompt": "red braid", "negative_prompt": "short hair"})
+        self.store.save_personal_prompt({"name": "Ari", "kind": "character", "positive_prompt": "red braid", "negative_prompt": "short hair"})
         self.assertEqual(_dispatch(self.store, None, "list_styles", {})["styles"][0]["name"], style["name"])
         self.assertIn("Ari", _dispatch(self.store, None, "list_characters", {})["characters"])
         with patch("gallery.mcp_stdio.generate", return_value={"works": [], "submitted": True, "automatically_retried": False}) as run:

@@ -223,6 +223,9 @@ function Tile({
   )
 }
 
+const columnCount = (width: number) =>
+  width < 620 ? 2 : width < 910 ? 3 : width < 1150 ? 4 : width < 1620 ? 5 : 6
+
 export function Wall({
   cards,
   showAlbum,
@@ -237,11 +240,11 @@ export function Wall({
   choose: (w: Work) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(window.innerWidth * 0.92)
+  const [cols, setCols] = useState(() => columnCount(window.innerWidth * 0.92))
   const [limit, setLimit] = useState(60)
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const watch = new ResizeObserver((e) => setWidth(e[0].contentRect.width))
+    const watch = new ResizeObserver(([entry]) => setCols(columnCount(entry.contentRect.width)))
     watch.observe(ref.current!)
     return () => watch.disconnect()
   }, [])
@@ -255,7 +258,6 @@ export function Wall({
     observer.observe(end.current!)
     return () => observer.disconnect()
   }, [limit, cards.length])
-  const cols = width < 620 ? 2 : width < 910 ? 3 : width < 1150 ? 4 : width < 1620 ? 5 : 6
   const heights = Array<number>(cols).fill(0)
   const columns: { members: Work[]; i: number }[][] = Array.from({ length: cols }, () => [])
   cards.slice(0, limit).forEach((members, i) => {
