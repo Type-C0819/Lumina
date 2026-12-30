@@ -66,9 +66,14 @@ class Fields(BaseModel):
         return list(dict.fromkeys(t.strip() for t in tags if t.strip()))
 
 
-def validate(obj):
+class NewWorkFields(Fields):
+    # Editor-only fallback. Never store it in works, backups or edit patches.
+    suggested_style_name: str = Field("", max_length=120)
+
+
+def validate(obj, model=Fields):
     try:
-        return Fields.model_validate(obj).model_dump()
+        return model.model_validate(obj).model_dump()
     except ValidationError as e:
         first = e.errors()[0]
         raise HTTPException(422, f"请检查 {first['loc'][0]}：{first['msg']}") from e
@@ -367,6 +372,8 @@ class Store:
             if match and match["auto"]:
                 group = next(g for g in groups if g["id"] == match["id"])
         if group:
+            if not fields["style_name"]:
+                fields["style_name"] = group["name"]
             if group.get("implicit"):
                 if (
                     not key
@@ -377,8 +384,6 @@ class Store:
                     return  # unchanged recipe: no need to materialize a preset yet
                 self._pin_group(db, group, bind_members=bool(key or previous))
             fields["style_id"] = group["id"]
-            if not fields["style_name"]:
-                fields["style_name"] = group["name"]
         elif key:
             # A preset can be deleted while a generation is running. Do not
             # attach its results to another, possibly identical preset.
@@ -691,9 +696,12 @@ class Store:
             )
             raise HTTPException(409, f"文件内容完全相同：《{prev['title']}》{msg}")
         info, thumb, defaults = inspect_image(raw)
-        fields = validate({**defaults, **data})
+        fields = validate({**defaults, **data}, Fields if restoring else NewWorkFields)
         if not restoring:
+            suggested_name = fields.pop("suggested_style_name")
             self._associate(db, fields)
+            if not fields["style_name"]:
+                fields["style_name"] = suggested_name
         if fields["character_name"] and character_auto and not restoring:
             fields["character_name"] = match_character(
                 fields["character_name"], character_names(db)

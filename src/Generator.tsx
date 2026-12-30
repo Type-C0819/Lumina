@@ -1,4 +1,4 @@
-import { StyleBinding } from './StyleVariants'
+import { StyleBinding, useStyleSuggestion } from './StyleVariants'
 import { Select } from './Select'
 import { StudioOutput } from './StudioOutput'
 import { merged, Collect, type Slot, type Prompts } from './assembly'
@@ -620,6 +620,7 @@ export function Generator({
     }
   })()
   const selectedStyleId = styleId && !independent ? styles.findIndex(item => item.id === styleId) : -1
+  const suggestion = useStyleSuggestion(draft, styles[selectedStyleId])
   const selectedStyleValue =
     selectedStyleId >= 0 ? styles[selectedStyleId].id || `style-${selectedStyleId}` : ''
   const selectedCount = previews.filter((item) => item.selected).length
@@ -700,7 +701,7 @@ export function Generator({
               onChange={chooseCharacter}
             />
           </div>
-          <StyleBinding key={styleId} style={styles[selectedStyleId]} fields={draft}
+          <StyleBinding key={styleId} style={styles[selectedStyleId]} suggestion={suggestion} fields={draft}
             patch={patch => setDraft(d => ({...d,...patch}))} saveAs={() => saveStyle(true)}/>
           {savingStyle && <StylePresetForm
             style={{ name: (styleName.slice(0, 114) || '新画风') + ' · 变体', prompt: stylePrompt, negative_prompt: negative, works: [] }}

@@ -96,6 +96,32 @@ class StyleVariants(unittest.TestCase):
         self.assertEqual(self.add("oils", "flat", style_id=twin)["style_id"], twin)
         self.assertFalse(self.add("watercolor, paper texture", "flat")["style_id"])
 
+    def test_upload_name_priority_and_temporary_names_never_persist_as_fields(self):
+        base = "1.2::artist:willow::, watercolor, soft edges"
+        variant = base.replace("1.2", "1.5")
+        key = self.preset("柳岸", base, "noise")
+        fallback = {"suggested_style_name": "Artist · willow"}
+        auto = self.add(variant, "noise", **fallback)
+        self.assertEqual((auto["style_id"], auto["style_name"]), (key, "柳岸"))
+        self.assertNotIn("suggested_style_name", self.store.one(auto["id"]))
+        manual = self.add(base, "text", style_name="自定名称", **fallback)
+        self.assertEqual((manual["style_id"], manual["style_name"]), (key, "自定名称"))
+        for work in (
+            self.add(base, "noise", style_independent=True, **fallback),
+            self.add(variant + ", sky", "noise", **fallback),
+        ):
+            self.assertEqual(work["style_name"], "Artist · willow")
+            self.assertFalse(work["style_id"])
+
+    def test_implicit_group_lends_its_name_without_creating_a_preset(self):
+        self.add("ink wash, dry brush", style_name="枯笔")
+        other = self.add("ink wash, dry brush", suggested_style_name="ink wash · dry brush")
+        self.assertEqual(other["style_name"], "枯笔")
+        self.assertFalse(other["style_id"])
+        (group,) = self.store.styles()
+        self.assertTrue(group["implicit"])
+        self.assertEqual(group["name"], "枯笔")
+
     def test_detach_does_not_rebind_even_when_identical_and_after_restore(self):
         key = self.preset("墨", "ink")
         work = self.add("ink", style_id=key)

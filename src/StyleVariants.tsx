@@ -72,6 +72,16 @@ function useMatch(recipe?: Recipe, compare = '', exclude = '') {
   return result?.query === query ? result.match : undefined
 }
 
+// The name field and the binding banner must always use the same live recipe.
+export function useStyleSuggestion(fields: Partial<Fields>, style?: Style) {
+  const prompt = fields.style_prompt || ''
+  return useMatch(
+    !style && !fields.style_independent && prompt.trim()
+      ? { prompt, negative_prompt: fields.negative_prompt || '' }
+      : undefined
+  )
+}
+
 function Differences({ match }: { match?: Match | null }) {
   if (!match)
     return <div className="delta-note">{match === null ? '暂时无法比较配方' : '正在比较…'}</div>
@@ -104,11 +114,13 @@ function Differences({ match }: { match?: Match | null }) {
 
 export function StyleBinding({
   style,
+  suggestion,
   fields,
   patch,
   saveAs,
 }: {
   style?: Style
+  suggestion: Match | null | undefined
   fields: Partial<Fields>
   patch: (patch: Partial<Fields>) => void
   saveAs?: () => void
@@ -117,8 +129,8 @@ export function StyleBinding({
   const recipe = { prompt: fields.style_prompt || '', negative_prompt: fields.negative_prompt || '' }
   const modified = style && recipeKey(recipe) !== recipeKey(style)
   const independent = fields.style_independent
-  const compare = style ? expanded && modified : !independent && recipe.prompt.trim()
-  const match = useMatch(compare ? recipe : undefined, style?.id)
+  const comparison = useMatch(expanded && modified ? recipe : undefined, style?.id)
+  const match = style ? comparison : suggestion
   const unlink = () => {
     patch({ style_id: '', style_independent: true })
     expand(false)
