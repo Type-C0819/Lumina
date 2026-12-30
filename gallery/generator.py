@@ -1,20 +1,60 @@
 """Single-shot image requests for the studio and MCP. Never replay a paid POST."""
+
 import base64
 import ctypes
 import http.client
 import io
 import json
 import re
+import threading
 import time
-import uuid
-import zipfile
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
+import zipfile
+from datetime import datetime
 
 from fastapi import HTTPException
 
 from .images import MAX_BYTES
+
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+class _KeepAliveRequest:
+    def request(self, method, url, body=None, headers=None, **options):
+        # urllib's do_open forcibly sets Connection: close *after* processing
+        # Request headers. Override only that choice at the connection boundary.
+        # Still one fresh socket per request, closed when its response is closed.
+        headers = {**(headers or {}), "Connection": "keep-alive"}
+        return super().request(method, url, body, headers, **options)
+
+
+class _HTTPConnection(_KeepAliveRequest, http.client.HTTPConnection):
+    pass
+
+
+class _HTTPSConnection(_KeepAliveRequest, http.client.HTTPSConnection):
+    pass
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_HTTPConnection, req)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_HTTPSConnection, req, context=self._context)
+
+
+class _DownloadProxyHandler(urllib.request.ProxyHandler):
+    def proxy_open(self, req, proxy, type):
+        # A download redirect can change between a remote and a local host.
+        if urllib.parse.urlsplit(req.full_url).hostname in _LOCAL_HOSTS:
+            return None
+        return super().proxy_open(req, proxy, type)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -30,7 +70,7 @@ def valid_base(base):
         raise HTTPException(422, "API 地址格式无效") from None
     if url.scheme not in ("https", "http") or not url.hostname or url.username or url.password or url.query or url.fragment:
         raise HTTPException(422, "API 地址须为不含账号、查询参数或片段的 HTTP(S) 地址")
-    if url.scheme == "http" and url.hostname not in ("localhost", "127.0.0.1", "::1"):
+    if url.scheme == "http" and url.hostname not in _LOCAL_HOSTS:
         raise HTTPException(422, "外网 API 请使用 HTTPS；HTTP 仅允许本机服务")
     return url
 
@@ -96,13 +136,38 @@ def upstream_error_hint(raw, key="", content_type=""):
 
 def _opener(url, follow):
     # Don't route local providers or their keys through the system proxy.
-    handlers = [] if follow else [NoRedirect()]
-    if urllib.parse.urlsplit(url).hostname in ("localhost", "127.0.0.1", "::1"):
-        handlers.append(urllib.request.ProxyHandler({}))
+    handlers = [_HTTPHandler(), _HTTPSHandler()]
+    if follow:
+        handlers.append(_DownloadProxyHandler())
+    else:
+        handlers.append(NoRedirect())
+        if urllib.parse.urlsplit(url).hostname in _LOCAL_HOSTS:
+            handlers.append(urllib.request.ProxyHandler({}))
     return urllib.request.build_opener(*handlers)
 
 
-def request(url, key, data=None, timeout=90, maximum=2 * 1024 * 1024, follow=False, accept="application/json", progress=None):
+_LOG_LIMIT = 1024 * 1024
+_log_lock = threading.Lock()
+
+
+def _log_transfer(directory, record):
+    # Never let a full disk or a locked log discard a paid response.
+    try:
+        line = json.dumps(record, separators=(",", ":")) + "\n"
+        path = directory / "generation-transfer.log"
+        with _log_lock:
+            if path.exists() and path.stat().st_size + len(line) > _LOG_LIMIT:
+                path.replace(directory / "generation-transfer.previous.log")
+            with path.open("a", encoding="utf-8", newline="\n") as stream:
+                stream.write(line)
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def request(
+    url, key, data=None, timeout=90, maximum=2 * 1024 * 1024, follow=False,
+    accept="application/json", progress=None, *, log_dir=None,
+):
     headers = {"Accept": accept, "User-Agent": "Lumina-Gallery/1.0"}
     body = None
     if key:
@@ -111,37 +176,49 @@ def request(url, key, data=None, timeout=90, maximum=2 * 1024 * 1024, follow=Fal
         headers["Content-Type"] = "application/json"
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers=headers, method="POST" if body else "GET")
-    opener = _opener(url, follow)
+    opener = _opener(url, follow and body is None)
+    started_at = datetime.now().astimezone().isoformat(timespec="milliseconds")
     start = time.monotonic()
-    received = None
+    received = expected = None
+    status = headers_ms = chunked = error_number = None
+    outcome = "error"
     if progress:
         progress(None)
     try:
         with opener.open(req, timeout=timeout) as res:
+            headers_ms = round((time.monotonic() - start) * 1000)
+            status = res.status
+            chunked = res.chunked
             received = 0
             if progress:
                 progress(received)
             expected = res.length  # None for a chunked response or unknown size.
             if expected is not None and expected > maximum:
+                outcome = "response_too_large"
                 raise HTTPException(502, "图片服务响应过大")
             buf = io.BytesIO()
             while chunk := res.read1(min(64 * 1024, maximum + 1 - received)):
                 received += len(chunk)
                 if received > maximum:
+                    outcome = "response_too_large"
                     raise HTTPException(502, "图片服务响应过大")
                 buf.write(chunk)
                 if progress:
                     progress(received)
             if expected is not None and received != expected:
                 raise http.client.IncompleteRead(b"", expected - received)
+            outcome = "ok"
             return res.headers.get("Content-Type", ""), buf.getvalue()
-    except HTTPException:
-        raise
     except urllib.error.HTTPError as exc:
-        try:
-            raw_error = exc.read(8192)
-        except (OSError, http.client.HTTPException):
-            raw_error = b""
+        headers_ms = round((time.monotonic() - start) * 1000)
+        status = exc.code
+        outcome = "HTTPError"
+        with exc:
+            try:
+                raw_error = exc.read(8192)
+            except (OSError, http.client.HTTPException):
+                raw_error = b""
+        received = len(raw_error)
         content_type = ""
         if exc.headers:
             content_type = exc.headers.get_content_type() if hasattr(exc.headers, "get_content_type") else exc.headers.get("Content-Type", "")
@@ -152,6 +229,8 @@ def request(url, key, data=None, timeout=90, maximum=2 * 1024 * 1024, follow=Fal
         raise HTTPException(502, f"图片服务返回 HTTP {exc.code}{suffix}；请求没有自动重试") from None
     except (OSError, http.client.HTTPException) as exc:
         cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+        outcome = type(cause).__name__ if isinstance(cause, BaseException) else type(exc).__name__
+        error_number = getattr(cause, "winerror", None) or getattr(cause, "errno", None)
         timeout_error = isinstance(cause, TimeoutError)
         if received is None:
             reason = "等待响应超时" if timeout_error else "连接失败或未收到响应头"
@@ -160,6 +239,18 @@ def request(url, key, data=None, timeout=90, maximum=2 * 1024 * 1024, follow=Fal
             reason += f"，已收到 {received:,} 字节"
         elapsed = time.monotonic() - start
         raise HTTPException(502, f"图片服务{reason}（{elapsed:.1f} 秒）；请求没有自动重试") from None
+    finally:
+        if log_dir is not None:
+            # Allowlist only transport metadata. URLs (including signed URLs),
+            # exception messages, prompts, headers and bodies may contain secrets.
+            _log_transfer(log_dir, {
+                "started_at": started_at,
+                "operation": "generate" if body is not None else ("download" if follow else "models"),
+                "initial_proxy": bool(req.has_proxy() or getattr(req, "_tunnel_host", None)),
+                "status": status, "chunked": chunked, "expected": expected, "received": received,
+                "headers_ms": headers_ms, "elapsed_ms": round((time.monotonic() - start) * 1000),
+                "outcome": outcome, "error_number": error_number if isinstance(error_number, int) else None,
+            })
 
 
 def _protect_key(value):
@@ -289,7 +380,7 @@ def _draft(group, data):
         if base.rstrip('/') != old.get('base_url', '').rstrip('/') or protocol != old.get('protocol', 'openai'):
             raise HTTPException(422, '切换地址或协议后请重新输入密钥，或选择清除密钥')
         key = _unprotect_key(old['api_key'])
-    return dict(base_url=base, model=model, api_key=key, protocol=protocol, response_format=response_format)
+    return {"base_url": base, "model": model, "api_key": key, "protocol": protocol, "response_format": response_format}
 
 
 def update_profiles(store, action, pid=None, data=None):
@@ -345,7 +436,7 @@ def list_models(store, base_url='', protocol=None, *, draft=None):
     if not base:
         raise HTTPException(422, "请先填写 API 地址")
     url = novelai_endpoint(base, "models") if protocol == "novelai" else endpoint(base, "models")
-    _, raw = request(url, key, timeout=20, maximum=4 * 1024 * 1024)
+    _, raw = request(url, key, timeout=20, maximum=4 * 1024 * 1024, log_dir=store.path)
     try:
         data = json.loads(raw)
         models = data.get("data", [])
@@ -361,7 +452,7 @@ def list_models(store, base_url='', protocol=None, *, draft=None):
     return {"models": result}
 
 
-def image_bytes(item, progress=None):
+def image_bytes(item, progress=None, *, log_dir=None):
     value = item.get("b64_json")
     if isinstance(value, str):
         try:
@@ -378,7 +469,10 @@ def image_bytes(item, progress=None):
         parsed = urllib.parse.urlsplit(url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
             raise HTTPException(502, "图片服务返回了无效图片地址")
-        content_type, raw = request(url, "", timeout=60, maximum=MAX_BYTES, follow=True, accept="image/*", progress=progress)
+        content_type, raw = request(
+            url, "", timeout=60, maximum=MAX_BYTES, follow=True, accept="image/*",
+            progress=progress, log_dir=log_dir,
+        )
         if content_type and not content_type.startswith("image/"):
             raise HTTPException(502, "图片地址返回的不是图片")
         return raw
@@ -532,7 +626,10 @@ def generate(store, data, preview_only=False, progress=None):
             parameters["v4_prompt"] = {"caption": {"base_caption": prompt, "char_captions": []}, "use_coords": False, "use_order": True}
             parameters["v4_negative_prompt"] = {"caption": {"base_caption": negative, "char_captions": []}, "use_coords": False, "use_order": False, "legacy_uc": False}
         body = {"input": prompt, "model": model, "action": "generate", "parameters": parameters}
-        _, response = request(novelai_endpoint(base, "generate"), key, body, timeout=240, maximum=128 * 1024 * 1024, accept="application/zip, application/octet-stream", progress=progress)
+        _, response = request(
+            novelai_endpoint(base, "generate"), key, body, timeout=240, maximum=128 * 1024 * 1024,
+            accept="application/zip, application/octet-stream", progress=progress, log_dir=store.path,
+        )
         raw_images = novelai_images(response, key)
     elif protocol == "openai":
         body = {"model": model, "prompt": prompt, "size": size, "n": count}
@@ -546,7 +643,10 @@ def generate(store, data, preview_only=False, progress=None):
             body["steps"] = steps
         if scale is not None:
             body["scale"] = scale
-        _, response = request(endpoint(base, "images/generations"), key, body, timeout=240, maximum=128 * 1024 * 1024, progress=progress)
+        _, response = request(
+            endpoint(base, "images/generations"), key, body, timeout=240, maximum=128 * 1024 * 1024,
+            progress=progress, log_dir=store.path,
+        )
         try:
             result = json.loads(response)
         except (ValueError, TypeError):
@@ -556,7 +656,7 @@ def generate(store, data, preview_only=False, progress=None):
         items = result.get("data")
         if not isinstance(items, list) or not items or len(items) > count:
             raise HTTPException(502, "图片服务返回张数无效；请求没有自动重试")
-        raw_images = [image_bytes(item, progress) for item in items if isinstance(item, dict)]
+        raw_images = [image_bytes(item, progress, log_dir=store.path) for item in items if isinstance(item, dict)]
     else:
         raise HTTPException(422, "未知图片服务类型")
     if not raw_images or len(raw_images) > count:
