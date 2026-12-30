@@ -39,36 +39,78 @@ def launch():
         time.sleep(0.18)
 
 
-def browser_tray(server, data):
+def browser_tray(data, prepare_exit, activated):
     import pystray
     from PIL import Image
 
+    stopped = threading.Event()
+
     def stop(icon):
+        reason = prepare_exit()
+        if reason:
+            message = (
+                "正在后台生图，完成后再退出。"
+                if reason == "running"
+                else "有候选图未写入历史，请先在生图工坊保存或结束预览。"
+            )
+            icon.notify(message, "Lumina · Web 版")
+            return
+        stopped.set()
         icon.stop()
-        server.should_exit = True
 
     icon = pystray.Icon(
-        "Lumina",
+        "Lumina-Web",
         Image.open(ROOT / "dist/lumina.ico"),
-        "Lumina · 私人画廊",
+        "Lumina · Web 版",
         pystray.Menu(
-            pystray.MenuItem("打开画廊", lambda: webbrowser.open(URL), default=True),
+            pystray.MenuItem(
+                "在浏览器中打开", lambda: webbrowser.open(URL), default=True
+            ),
             pystray.MenuItem("打开数据目录", lambda: os.startfile(data)),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("退出画廊服务", stop),
+            pystray.MenuItem("退出 Web 版", stop),
         ),
     )
 
     def ready(tray):
         tray.visible = True
         if "--tray" not in sys.argv:
-            launch()
+            webbrowser.open(URL)
+        while not stopped.wait(0.3):
+            if activated():
+                webbrowser.open(URL)
 
-    icon.run_detached(setup=ready)
     try:
-        server.run()
+        icon.run(setup=ready)
     finally:
-        icon.stop()
+        stopped.set()
+
+
+def windows_web(data, headless):
+    from gallery.runtime import run_client
+
+    hidden = headless or "--tray" in sys.argv
+
+    def open_ui(prepare_exit, activated):
+        if FROZEN and not headless:
+            browser_tray(data, prepare_exit, activated)
+            return
+        print(f"Lumina   {URL}\nCtrl+C 退出画廊服务。", flush=True)
+        if not hidden:
+            webbrowser.open(URL)
+        while True:
+            try:
+                time.sleep(0.3)
+                if activated() and not headless:
+                    webbrowser.open(URL)
+            except KeyboardInterrupt:
+                if not prepare_exit():
+                    return
+                print("工坊仍有任务或未保存的图片，请先处理。", flush=True)
+
+    run_client(
+        make_server, data, PORT, "server" if headless else "web", hidden, open_ui
+    )
 
 
 def make_server(data):
@@ -89,7 +131,7 @@ def make_server(data):
     return uvicorn.Server(config)
 
 
-def main():
+def main(*, web=False):
     data = Path(os.getenv("LUMINA_DATA") or HOME / "data").resolve()
     if "--mcp" in sys.argv:
         from gallery.mcp_stdio import serve
@@ -99,10 +141,13 @@ def main():
     if not (ROOT / "dist/index.html").is_file():
         raise RuntimeError("Missing dist: run npm ci && npm run build")
     headless = "--no-browser" in sys.argv
-    if sys.platform == "win32" and not headless and "--browser" not in sys.argv:
-        from gallery.desktop import run_desktop
+    if sys.platform == "win32":
+        if web or headless or "--browser" in sys.argv:
+            windows_web(data, headless)
+        else:
+            from gallery.desktop import run_desktop
 
-        run_desktop(make_server, data, PORT, hidden="--tray" in sys.argv)
+            run_desktop(make_server, data, PORT, hidden="--tray" in sys.argv)
         return
     if running():
         if not headless and "--tray" not in sys.argv:
@@ -113,22 +158,15 @@ def main():
             s.bind(("127.0.0.1", PORT))
         except OSError as e:
             raise RuntimeError(f"本机端口 {PORT} 已被占用，请稍后重试。") from e
-    server = make_server(data)
-    if FROZEN and not headless:
-        browser_tray(server, data)
-    else:
-        print(
-            f"Lumina   {URL}\nCtrl+C 退出画廊服务。使用机器人时请保持本窗口运行。",
-            flush=True,
-        )
-        if not headless:
-            threading.Thread(target=launch, daemon=True).start()
-        server.run()
+    print(f"Lumina   {URL}\nCtrl+C 退出画廊服务。", flush=True)
+    if not headless:
+        threading.Thread(target=launch, daemon=True).start()
+    make_server(data).run()
 
 
-if __name__ == "__main__":
+def run(*, web=False):
     try:
-        main()
+        main(web=web)
     except Exception as error:
         if not FROZEN:
             raise
@@ -136,3 +174,7 @@ if __name__ == "__main__":
 
         ctypes.windll.user32.MessageBoxW(None, f"启动失败：{error}", "Lumina", 16)
         sys.exit(1)
+
+
+if __name__ == "__main__":
+    run()

@@ -31,7 +31,7 @@ Lumina 提供的是经过整理的离线快照，不是上游数据库的原样�
 
 仓库已包含两份词典快照。程序会自动读取 `danbooru.jsonl.gz` 和 `grimoire.jsonl.gz`，第一次查词时一并建立本地索引；当前合计 **361,138 条**。如果已经存在 `catalog.sqlite3`，它仍然优先；要试用快照而不改旧库，可先设置 `$env:LUMINA_LEXICON = '.work/snapshot-test'`，再执行上面的命令并从同一终端启动画廊。
 
-**Windows 单文件版**：直接读 EXE 内置词典，不读取源码快照。要覆盖内置词典，可将可信的 `catalog.sqlite3` 和对应许可放在 `Lumina.exe` 旁的 `lexicon/` 下并重启。配置 `LUMINA_LEXICON` 时，请将其指向含索引的目录。平时无需点击「同步词典」。
+**Windows 单文件版**：直接读 EXE 内置词典，不读取源码快照。要覆盖内置词典，可将可信的 `catalog.sqlite3` 和对应许可放在 `Lumina.exe` 或 `Lumina-Web.exe` 旁的 `lexicon/` 下并重启。配置 `LUMINA_LEXICON` 时，请将其指向含索引的目录。平时无需点击「同步词典」。
 
 ## 给维护者
 
@@ -70,7 +70,7 @@ $env:LUMINA_LEXICON = '.work/new-lexicon'
 
 - **单独分发快照或索引**：Grimoire 配方附 [LICENSE.grimoire](LICENSE.grimoire)，中文标签附 [LICENSE.danbooru](LICENSE.danbooru)。合并索引 `catalog.sqlite3` 包含两者时，两份都要附上。转换格式或压缩不改变这一要求。
 - **更新词典**：导出工具只刷新 `.jsonl.gz` 数据。更新时核对上游署名和许可，保留原文，并记录本次所用的数据版本或校验值。
-- **分发 Windows 版**：脚本将对应许可嵌入 EXE，并在 `Lumina.zip` 中附上 `词典许可-LICENSE.grimoire.txt`；含中文标签时还会附上 `词典许可-LICENSE.danbooru.txt`。请保留这些文件。
+- **分发 Windows 版**：脚本将对应许可嵌入 EXE，并在 `Lumina-Desktop.zip` 和 `Lumina-Web.zip` 中分别附上 `词典许可-LICENSE.grimoire.txt`；含中文标签时还会附上 `词典许可-LICENSE.danbooru.txt`。请保留这些文件。
 
 默认 Windows 版只含 Grimoire。要打包全部 361,138 条词条，请在项目根目录执行：
 

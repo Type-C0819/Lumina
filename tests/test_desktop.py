@@ -2,19 +2,22 @@ import os
 import socket
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import start
 from gallery.desktop import (
     close_action,
+    create_shortcut,
     fit_window,
     load_settings,
-    profile_id,
     run_desktop,
-    single_instance,
 )
+from gallery.runtime import Clients, profile_id, run_client, single_instance
 
 
 class DesktopTest(unittest.TestCase):
@@ -41,8 +44,7 @@ class DesktopTest(unittest.TestCase):
     def test_windows_default_and_compatibility_flags(self):
         with (
             patch.object(start.sys, "platform", "win32"),
-            patch.object(start, "running", return_value=True),
-            patch.object(start, "launch") as browser,
+            patch.object(start, "windows_web") as browser,
             patch("gallery.desktop.run_desktop") as desktop,
             patch("gallery.mcp_stdio.serve") as mcp,
             patch.object(Path, "is_file", return_value=True),
@@ -64,7 +66,13 @@ class DesktopTest(unittest.TestCase):
                         self.assertEqual(
                             desktop.call_args.kwargs["hidden"], expected == "tray"
                         )
-                    self.assertEqual(browser.called, expected == "browser")
+                    self.assertEqual(
+                        browser.called, expected in ("browser", "headless")
+                    )
+                    if browser.called:
+                        self.assertEqual(
+                            browser.call_args.args[1], expected == "headless"
+                        )
                     self.assertEqual(mcp.called, expected == "mcp")
                     for fn in (browser, desktop, mcp):
                         fn.reset_mock()
@@ -109,3 +117,87 @@ class DesktopTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "已占用"):
                 run_desktop(factory, Path.cwd(), other.getsockname()[1])
         factory.assert_not_called()
+
+    def test_web_package_always_starts_browser_except_for_service_flags(self):
+        with (
+            patch.object(start.sys, "platform", "win32"),
+            patch.object(start.sys, "argv", ["renamed.exe"]),
+            patch.object(start, "windows_web") as browser,
+            patch.object(Path, "is_file", return_value=True),
+        ):
+            start.main(web=True)
+            self.assertFalse(browser.call_args.args[1])
+
+    def test_only_last_client_can_seal_the_generation_queue(self):
+        guard = Mock(side_effect=["running", "unsaved", None])
+        clients = Clients(guard)
+        with clients.join() as first, clients.join() as second:
+            self.assertIsNone(first())
+            guard.assert_not_called()
+            self.assertEqual(second(), "running")
+            self.assertEqual(second(), "unsaved")
+            self.assertFalse(clients.finished.is_set())
+            self.assertIsNone(second())
+            self.assertTrue(clients.finished.is_set())
+            with self.assertRaisesRegex(RuntimeError, "正在退出"), clients.join():
+                self.fail("a closing service accepted a new client")
+        self.assertEqual(clients.count, 0)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows shell")
+    def test_shortcut_does_not_overwrite_existing_file(self):
+        import clr  # noqa: F401 - load the CLR for the isolated shell test
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.assertTrue(create_shortcut(folder, Path(sys.executable)))
+            self.assertTrue((folder / "Lumina.lnk").is_file())
+            self.assertFalse(create_shortcut(folder, folder / "other.exe"))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows named pipes")
+    def test_windows_both_launch_orders_and_reopen_after_host_ui_leaves(self):
+        self.assert_shared_session("web", "desktop")
+        self.assert_shared_session("desktop", "web")
+
+    def assert_shared_session(self, first, other):
+        with self.subTest(first=first), tempfile.TemporaryDirectory() as tmp:
+            with socket.socket() as free:
+                free.bind(("127.0.0.1", 0))
+                port = free.getsockname()[1]
+            data = Path(tmp)
+            factory = Mock(wraps=start.make_server)
+            ready, release, closed = (threading.Event() for _ in range(3))
+
+            def initial(leave, activated):
+                ready.set()
+                self.assertTrue(release.wait(10))
+                self.assertIsNone(leave())
+                closed.set()
+
+            def peer(leave, activated):
+                release.set()
+                self.assertTrue(closed.wait(5))
+                http = HTTPConnection("127.0.0.1", port, timeout=3)
+                try:
+                    http.request("GET", "/health")
+                    self.assertEqual(http.getresponse().status, 200)
+                finally:
+                    http.close()
+                wake = Mock()
+                run_client(factory, data, port, other, False, wake)
+                wake.assert_not_called()
+                self.assertTrue(activated())
+                reopened = Mock(side_effect=lambda exit_ui, _: exit_ui())
+                run_client(factory, data, port, first, False, reopened)
+                reopened.assert_called_once()
+                self.assertIsNone(leave())
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                host = pool.submit(
+                    run_client, factory, data, port, first, False, initial
+                )
+                self.assertTrue(ready.wait(5))
+                run_client(factory, data, port, other, False, peer)
+                host.result(timeout=5)
+            factory.assert_called_once_with(data)
+            with socket.socket() as again:
+                again.bind(("127.0.0.1", port))

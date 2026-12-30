@@ -1,16 +1,14 @@
 """Windows host for Lumina. Only imported by the interactive desktop entry point."""
 
 import ctypes
-import hashlib
 import json
 import os
-import socket
-import threading
-import time
-from contextlib import contextmanager
+import sys
+import webbrowser
 from ctypes import wintypes
 from pathlib import Path
 
+from .runtime import profile_id, run_client
 from .store import ROOT
 
 TITLE = "Lumina · 私人画廊"
@@ -18,65 +16,12 @@ ICON = ROOT / "dist" / "lumina.ico"
 RUNTIME_ERROR = "无法启动 WebView2。请安装或修复 Microsoft Edge WebView2 运行时，或用 --browser 启动网页版。"
 
 
-def profile_id(data: Path, port: int) -> str:
-    # Different portable copies can serve the same origin. Do not share drafts.
-    key = f"{os.path.normcase(data.resolve())}:{port}"
-    return hashlib.sha256(key.encode()).hexdigest()[:20]
-
-
-@contextmanager
-def single_instance(key, hidden):
-    """A second launch signals the UI, even if the first is still starting."""
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateEventW.restype = wintypes.HANDLE
-    ctypes.set_last_error(0)
-    handle = wintypes.HANDLE(
-        kernel.CreateEventW(None, False, False, rf"Local\Lumina.{key}")
-    )
-    error = ctypes.get_last_error()
-    if not handle:
-        raise ctypes.WinError(error)
-    try:
-        if error == 183:  # ERROR_ALREADY_EXISTS
-            if not hidden:
-                kernel.SetEvent(handle)
-            yield None
-        else:
-            yield lambda: kernel.WaitForSingleObject(handle, 0) == 0
-    finally:
-        kernel.CloseHandle(handle)
-
-
 def run_desktop(make_server, data, port, *, hidden=False):
-    key = profile_id(data, port)
-    with single_instance(key, hidden) as activated:
-        if activated is None:
-            return
-        # Reserve the port through startup. Never attach a WebView to some other
-        # process (including another portable copy with a different gallery).
-        with socket.socket() as listener:
-            try:
-                listener.bind(("127.0.0.1", port))
-            except OSError as exc:
-                raise RuntimeError(
-                    f"本机端口 {port} 已占用。请先退出旧版画廊或设置其他 LUMINA_PORT。"
-                ) from exc
-            server = make_server(data)
-            worker = threading.Thread(target=server.run, kwargs={"sockets": [listener]})
-            worker.start()
-            try:
-                deadline = time.monotonic() + 15
-                while not server.started:
-                    if not worker.is_alive() or time.monotonic() > deadline:
-                        raise RuntimeError(
-                            "画廊本机服务启动失败，请检查端口和数据目录。"
-                        )
-                    time.sleep(0.03)
-                profile = Path(os.environ["LOCALAPPDATA"]) / "Lumina" / key
-                show_window(server.config.app.state, profile, port, activated, hidden)
-            finally:
-                server.should_exit = True
-                worker.join()  # let uploads and SQLite writes finish
+    def open_window(prepare_exit, activated):
+        profile = Path(os.environ["LOCALAPPDATA"]) / "Lumina" / profile_id(data, port)
+        show_window(data, prepare_exit, profile, port, activated, hidden)
+
+    run_client(make_server, data, port, "desktop", hidden, open_window)
 
 
 def load_settings(path):
@@ -112,7 +57,7 @@ def fit_window(bounds, area, minimum, default):
     return max(left, min(x, left + width - w)), max(top, min(y, top + height - h)), w, h
 
 
-def show_window(state, profile, port, activated, hidden):
+def show_window(data, prepare_exit, profile, port, activated, hidden):
     try:
         import webview
     except ImportError as exc:
@@ -128,7 +73,7 @@ def show_window(state, profile, port, activated, hidden):
     url = f"http://127.0.0.1:{port}/"
     window = webview.create_window(
         TITLE,
-        url,
+        url + "#desktop",
         width=1440,
         height=940,
         min_size=(800, 560),
@@ -151,7 +96,13 @@ def show_window(state, profile, port, activated, hidden):
     def configure():
         try:
             setup_form(
-                window.native, state, profile / "window.json", url, activated, errors
+                window.native,
+                data,
+                prepare_exit,
+                profile / "window.json",
+                url,
+                activated,
+                errors,
             )
         except Exception as exc:  # noqa: BLE001 - propagate WinForms startup errors below
             # The event dispatcher logs and swallows exceptions in window callbacks.
@@ -251,10 +202,33 @@ def close_dialog(owner):
     return dialog
 
 
-def setup_form(form, state, path, url, activated, errors):
+def create_shortcut(folder, executable):
+    """Use the Windows shell, without a script file or a shell command."""
+    from System import Activator, Array, Object, Type
+    from System.Reflection import BindingFlags
+
+    path = folder / "Lumina.lnk"
+    if path.exists():
+        return False  # never overwrite an existing user shortcut
+
+    def invoke(obj, name, flags, *args):
+        return obj.GetType().InvokeMember(
+            name, flags, None, obj, Array[Object](list(args))
+        )
+
+    shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"))
+    link = invoke(shell, "CreateShortcut", BindingFlags.InvokeMethod, str(path))
+    invoke(link, "TargetPath", BindingFlags.SetProperty, str(executable))
+    invoke(link, "WorkingDirectory", BindingFlags.SetProperty, str(executable.parent))
+    invoke(link, "Save", BindingFlags.InvokeMethod)
+    return True
+
+
+def setup_form(form, data, prepare_exit, path, url, activated, errors):
     # pywebview has initialized pythonnet here. Keep all WinForms objects and
-    # their callbacks on its STA thread; no JS-to-Python API is exposed.
+    # their callbacks on its STA thread. Only fixed application actions are accepted.
     import System.Windows.Forms as forms
+    from System import Exception as SystemError
     from System.Drawing import Rectangle
 
     settings = load_settings(path)
@@ -278,7 +252,7 @@ def setup_form(form, state, path, url, activated, errors):
 
     tray = forms.NotifyIcon()
     tray.Icon = form.Icon
-    tray.Text = TITLE
+    tray.Text = "Lumina · 桌面版"
     menu = forms.ContextMenuStrip()
     tray.ContextMenuStrip = menu
     timer = forms.Timer()
@@ -339,7 +313,7 @@ def setup_form(form, state, path, url, activated, errors):
         if args.Cancel or errors or args.CloseReason != forms.CloseReason.UserClosing:
             return
         explicit, tray_exit = tray_exit, False
-        action = close_action(explicit, ask_close, state.prepare_desktop_exit)
+        action = close_action(explicit, ask_close, prepare_exit)
         args.Cancel = action != "exit"
         if action == "cancel":
             return
@@ -371,6 +345,48 @@ def setup_form(form, state, path, url, activated, errors):
         tray.Dispose()
         menu.Dispose()
 
+    def open_browser(*_):
+        webbrowser.open(url)
+
+    def shortcut():
+        from System import Environment
+
+        if not getattr(sys, "frozen", False) or any(
+            os.getenv(key) for key in ("LUMINA_DATA", "LUMINA_PORT", "LUMINA_LEXICON")
+        ):
+            return "请在未设置自定义路径和端口的打包版中创建快捷方式。"
+        folder = Path(
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+        )
+        if create_shortcut(folder, Path(sys.executable)):
+            return "已在桌面创建 Lumina 快捷方式。"
+        return "桌面已有 Lumina 快捷方式，未覆盖。"
+
+    def message(sender, args):
+        # Never accept a URL, filesystem path or shell command from the page.
+        if str(args.Source) != url + "#desktop":
+            return
+        raw = str(args.WebMessageAsJson)
+        if not raw.startswith('"lumina:'):
+            form.browser.on_script_notify(sender, args)
+            return
+        try:
+            command = json.loads(raw)
+            if command == "lumina:browser":
+                open_browser()
+            elif command == "lumina:folder":
+                os.startfile(data)
+            elif command == "lumina:tray":
+                if not form.is_fullscreen:
+                    save()
+                form.Hide()
+            elif command == "lumina:shortcut":
+                forms.MessageBox.Show(form, shortcut(), TITLE)
+        except (OSError, SystemError, ValueError, TypeError):
+            forms.MessageBox.Show(
+                form, "操作失败，请检查 Windows 设置和目录权限。", TITLE
+            )
+
     def webview_ready(sender, args):
         if not args.IsSuccess:
             errors.append(RUNTIME_ERROR)
@@ -401,13 +417,16 @@ def setup_form(form, state, path, url, activated, errors):
             reveal()
 
     menu.Items.Add("打开画廊").Click += reveal
-    menu.Items.Add("打开数据目录").Click += lambda *_: os.startfile(state.store.path)
+    menu.Items.Add("在浏览器中打开").Click += open_browser
+    menu.Items.Add("打开数据目录").Click += lambda *_: os.startfile(data)
     menu.Items.Add(forms.ToolStripSeparator())
     menu.Items.Add("退出画廊").Click += quit_app
     tray.DoubleClick += reveal
     tray.BalloonTipClicked += reveal
     form.FormClosing += closing
     form.FormClosed += closed
+    form.webview.WebMessageReceived -= form.browser.on_script_notify
+    form.webview.WebMessageReceived += message
     form.webview.NavigationStarting += navigating
     form.webview.CoreWebView2InitializationCompleted += webview_ready
     timer.Interval = 300

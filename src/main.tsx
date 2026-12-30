@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo, useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
+import { desktop } from './desktop'
 import { Compare } from './Compare'
 import { Album, TrashHint } from './Albums'
 import { createRoot } from 'react-dom/client'
@@ -120,18 +121,26 @@ function App() {
     return () => updates.close()
   }, [refresh])
   useEffect(() => {
+    let checking = false
     const check = async () => {
-      if (document.hidden) return
+      if (document.hidden || checking) return
+      checking = true
       try {
         if ((await api<string>('revision')) !== snapshot.revision || offline) await refresh()
       } catch {
         disconnect(true)
+      } finally {
+        checking = false
       }
     }
-    const interval = setInterval(check, 7000)
+    // Browser and WebView2 have separate storage and BroadcastChannel scopes.
+    // Check only the lightweight revision while visible, not the full gallery.
+    const interval = setInterval(check, offline ? 7000 : 1500)
+    document.addEventListener('visibilitychange', check)
     window.addEventListener('focus', check)
     return () => {
       clearInterval(interval)
+      document.removeEventListener('visibilitychange', check)
       window.removeEventListener('focus', check)
     }
   }, [snapshot.revision, offline, refresh])
@@ -172,6 +181,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
   const [popSpace, setPopSpace] = useState(480)
   const menuRef = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  const openFiles = useRef<HTMLInputElement>(null)
   const [toast, setToast] = useState<{ message: string; undo?: () => void; id: number } | null>(null)
   const [foldCharacters, setFoldCharacters] = usePref('foldCharacters', true)
   const [album, setAlbum] = useState<{ character: string; all: boolean } | null>(null)
@@ -371,7 +381,26 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
     requestAnimationFrame(() => input.current?.focus())
   }
   useKey((e) => {
-    if (modal || document.querySelector('dialog[open]') || (page === 3 && e.key.toLowerCase() !== 'n')) return
+    if (desktop && e.key === 'F11' && !e.repeat) {
+      e.preventDefault()
+      const change = document.fullscreenElement
+        ? document.exitFullscreen()
+        : document.documentElement.requestFullscreen()
+      void change.catch(() => notify('无法切换全屏'))
+      return
+    }
+    if (modal || document.querySelector('dialog[open]')) return
+    if (desktop && e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat) {
+      const key = e.key.toLowerCase()
+      if (key === 'o' || key === ',' || /^[1-5]$/.test(key)) {
+        e.preventDefault()
+        if (key === 'o') openFiles.current?.click()
+        else if (key === ',') setSettings('general')
+        else go(Number(key) - 1)
+        return
+      }
+    }
+    if (page === 3 && e.key.toLowerCase() !== 'n') return
     if (e.target instanceof HTMLTextAreaElement) return
     if (e.key === 'Escape') {
       if (menu) {
@@ -493,6 +522,20 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
       <AssemblyProvider send={sendToStudio}><DictionaryProvider>
         <MotionConfig reducedMotion={quiet ? 'always' : 'user'}>
           <div className={`app${quiet ? ' quiet' : ''}`}>
+            {desktop && (
+              <input
+                ref={openFiles}
+                type="file"
+                hidden
+                multiple
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                onChange={(event) => {
+                  const files = Array.from(event.target.files || [])
+                  if (files.length) edit({ files })
+                  event.target.value = ''
+                }}
+              />
+            )}
             <header className="site-header">
               <div className="container header-inner">
                 <button className="brand" onClick={() => go(0)}>
@@ -594,7 +637,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
               {offline && (
                 <div className="offline">
                   <CloudOff />
-                  画廊服务已离线，请重新启动「启动画廊.bat」。
+                  画廊服务已离线，请重新启动桌面版或 Web 版。
                   <button className="soft" onClick={() => refresh().catch(() => notify('仍然无法连接'))}>
                     重试
                   </button>
