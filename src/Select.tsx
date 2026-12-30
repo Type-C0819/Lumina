@@ -1,26 +1,34 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown } from 'lucide-react'
 import './select.css'
 
 type Choice<T> = { value: T; label: string; disabled?: boolean }
 
-// Keep focus on the trigger, even in a form inside a native modal dialog.
-export function Select<T extends string>({
-  label,
-  value,
-  placeholder,
-  options,
-  disabled,
-  onChange,
-}: {
+type SelectProps<T extends string> = {
   label: string
   value?: T
   placeholder?: string
   options: Choice<T>[]
   disabled?: boolean
   onChange: (value: T) => void
-}) {
+}
+
+// Share focus, dismissal and viewport placement between plain and visual selectors.
+export function useChoiceList<T extends string>(
+  { label, value, placeholder, options, disabled, onChange }: SelectProps<T>,
+  anchor?: RefObject<HTMLElement | null>
+) {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -36,9 +44,10 @@ export function Select<T extends string>({
     if (!open) return
     const button = trigger.current!
     const menu = list.current!
+    const control = anchor?.current ?? button
     const close = () => point(null)
     function place() {
-      const rect = button.getBoundingClientRect()
+      const rect = control.getBoundingClientRect()
       const edge = 10,
         gap = 6
       const viewport = document.documentElement.clientWidth
@@ -46,9 +55,12 @@ export function Select<T extends string>({
       const below = innerHeight - rect.bottom - gap - edge
       const above = rect.top - gap - edge
       menu.style.width = `${width}px`
-      const up = below < Math.min(menu.scrollHeight + 2, 304) && above > below
+      // A grouped picker is sized to its row and opens above it whenever it fits.
+      const limit = anchor ? innerHeight : 304
+      const height = Math.min(menu.scrollHeight + 2, limit)
+      const up = (anchor && above >= height) || (below < height && above > below)
       menu.dataset.side = up ? 'top' : 'bottom'
-      menu.style.maxHeight = `${Math.min(up ? above : below, 304)}px`
+      menu.style.maxHeight = `${Math.min(up ? above : below, limit)}px`
       menu.style.left = `${Math.max(edge, Math.min(rect.left, viewport - edge - width))}px`
       menu.style.top = `${up ? rect.top - gap - menu.offsetHeight : rect.bottom + gap}px`
     }
@@ -63,6 +75,7 @@ export function Select<T extends string>({
     observer.observe(button)
     const resize = new ResizeObserver(place)
     resize.observe(button)
+    if (control !== button) resize.observe(control)
     // The history drawer can still be sliding when its filter is opened.
     const drawer = button.closest('.reel')
     if (drawer) resize.observe(drawer)
@@ -76,10 +89,10 @@ export function Select<T extends string>({
       document.removeEventListener('scroll', place, true)
       document.removeEventListener('pointerdown', outside, true)
     }
-  }, [open, options.length])
+  }, [open, options.length, anchor])
 
   useLayoutEffect(() => {
-    if (open) list.current?.children[active]?.scrollIntoView({ block: 'nearest' })
+    if (open) list.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' })
     else if (cursor !== null) point(null)
   }, [open, cursor, active])
 
@@ -126,64 +139,78 @@ export function Select<T extends string>({
     }
     e.preventDefault()
   }
+  const triggerProps = {
+    type: 'button',
+    className: 'choice-trigger',
+    role: 'combobox',
+    'aria-label': label,
+    title: caption,
+    'aria-expanded': open,
+    'aria-haspopup': 'listbox',
+    'aria-controls': open ? id : undefined,
+    'aria-activedescendant': open ? `${id}-${active}` : undefined,
+    ref: trigger,
+    disabled: disabled || first < 0,
+    onClick(e: MouseEvent<HTMLButtonElement>) {
+      e.currentTarget.focus({ preventScroll: true })
+      point(open ? null : initial)
+    },
+    onBlur: () => point(null),
+    onKeyDown: keyDown,
+  } as const
+  function optionProps(i: number) {
+    return {
+      role: 'option',
+      id: `${id}-${i}`,
+      'aria-selected': selected === i,
+      'aria-disabled': options[i].disabled,
+      'data-active': active === i,
+      onPointerMove(e: ReactPointerEvent) {
+        if (!options[i].disabled && e.pointerType === 'mouse') point(i)
+      },
+      onClick: () => choose(i),
+    }
+  }
+  function renderList(children: ReactNode, className = 'choice-list') {
+    if (!open) return null
+    return createPortal(
+      <div
+        className={className}
+        ref={list}
+        role="listbox"
+        aria-label={label}
+        id={id}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          // The React parent can be a label. Don't activate its button again.
+          e.preventDefault()
+          e.stopPropagation()
+        }}
+      >
+        {children}
+      </div>,
+      trigger.current?.closest('dialog[open]') ?? document.body
+    )
+  }
+  return { triggerProps, optionProps, renderList, active, selected, open, point }
+}
+
+export function Select<T extends string>(props: SelectProps<T>) {
+  const { triggerProps, optionProps, renderList, open, selected } = useChoiceList(props)
   return (
     <>
-      <button
-        type="button"
-        className="choice-trigger"
-        role="combobox"
-        aria-label={label}
-        title={caption}
-        aria-expanded={open}
-        aria-haspopup="listbox"
-        aria-controls={open ? id : undefined}
-        aria-activedescendant={open ? `${id}-${active}` : undefined}
-        ref={trigger}
-        disabled={disabled || first < 0}
-        onClick={(e) => {
-          e.currentTarget.focus({ preventScroll: true })
-          point(open ? null : initial)
-        }}
-        onBlur={() => point(null)}
-        onKeyDown={keyDown}
-      >
-        <span>{caption}</span>
+      <button {...triggerProps}>
+        <span>{triggerProps.title}</span>
         <ChevronDown />
       </button>
       {open &&
-        createPortal(
-          <div
-            className="choice-list"
-            ref={list}
-            role="listbox"
-            aria-label={label}
-            id={id}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              // The React parent can be a label. Don't activate its button again.
-              e.preventDefault()
-              e.stopPropagation()
-            }}
-          >
-            {options.map((option, i) => (
-              <div
-                key={option.value}
-                role="option"
-                id={`${id}-${i}`}
-                aria-selected={selected === i}
-                aria-disabled={option.disabled}
-                data-active={active === i}
-                onPointerMove={(e) => {
-                  if (!option.disabled && e.pointerType === 'mouse') point(i)
-                }}
-                onClick={() => choose(i)}
-              >
-                {option.label}
-                {selected === i && <Check />}
-              </div>
-            ))}
-          </div>,
-          trigger.current?.closest('dialog[open]') ?? document.body
+        renderList(
+          props.options.map((option, i) => (
+            <div key={option.value} {...optionProps(i)}>
+              {option.label}
+              {selected === i && <Check />}
+            </div>
+          ))
         )}
     </>
   )

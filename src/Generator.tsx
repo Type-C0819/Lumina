@@ -1,4 +1,5 @@
 import { Select } from './Select'
+import { StudioOutput } from './StudioOutput'
 import { merged, Collect, type Slot, type Prompts } from './assembly'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import './studio.css'
@@ -785,38 +786,13 @@ export function Generator({
                 />
               </label>
             )}
-            <div className="studio-output">
-              <label>
-                画面比例
-                <Select
-                  label="画面比例"
-                  value={size}
-                  onChange={setSize}
-                  options={Object.entries({
-                    '1024x1024': '1:1',
-                    '832x1216': '2:3',
-                    '1216x832': '3:2',
-                    '768x1344': '9:16',
-                    '1344x768': '16:9',
-                    auto: '自动',
-                  }).map(([value, ratio]) => ({
-                    value,
-                    label: value === 'auto' ? ratio : `${ratio}　${value.replace('x', ' × ')}`,
-                    disabled: protocol === 'novelai' && value === 'auto',
-                  }))}
-                />
-              </label>
-              <div>
-                候选张数
-                <div>
-                  {[1, 2, 3, 4].map((n) => (
-                    <button aria-pressed={count === n} onClick={() => setCount(n)} key={n}>
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <StudioOutput
+              size={size}
+              setSize={setSize}
+              allowAuto={protocol === 'openai'}
+              count={count}
+              setCount={setCount}
+            />
             {advanced && (
               <div className="studio-advanced-fields">
                 <label>

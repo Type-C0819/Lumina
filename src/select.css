@@ -32,7 +32,8 @@ button.choice-trigger[aria-expanded='true'] {
   color: var(--lav);
   transform: rotate(180deg);
 }
-.choice-list {
+.choice-list,
+.canvas-menu {
   position: fixed;
   z-index: 80;
   overflow-y: auto;
@@ -53,7 +54,8 @@ button.choice-trigger[aria-expanded='true'] {
   animation: choice-in 0.14s ease-out;
   transform-origin: top;
 }
-.choice-list[data-side='top'] {
+.choice-list[data-side='top'],
+.canvas-menu[data-side='top'] {
   transform-origin: bottom;
 }
 @keyframes choice-in {

@@ -146,8 +146,8 @@
   font-size: 17px;
 }
 .studio-service-chip,
-.studio-output .choice-trigger,
-.studio-output > div > div,
+.canvas-control,
+.studio-count,
 .quick-service .choice-trigger,
 .reel .choice-trigger {
   width: 100%;
@@ -192,22 +192,8 @@
 .studio-output,
 .studio-advanced-fields {
   display: grid;
-  grid-template-columns: 1.12fr 1fr;
-  gap: 14px;
   font-size: 13px;
   margin-top: 13px;
-}
-.studio-output label {
-  min-width: 0;
-}
-.studio-output > div > div {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-}
-.studio-output button:not(.choice-trigger) {
-  flex: 1;
-  font-weight: 650;
 }
 .generator-page [aria-pressed='true']:not(.keep-result) {
   background: #49405f;
