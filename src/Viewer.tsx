@@ -149,6 +149,9 @@ export function Viewer({
     0
   )
   const w = works[i]
+  const parent = snapshot.styles?.find(s => s.works.some(member => member.id === w.id))
+  const styleId = parent?.id || w.style_id
+  const styleName = parent?.name || w.style_name
   const sample = w.source === 'demo'
   const character = characterOf(w)
   const variants = character
@@ -368,7 +371,7 @@ export function Viewer({
                   <Collect
                     label="加入"
                     title={`${k}加入组装器（可先选中文字）`}
-                    fields={{ [slots[j]]: val, style_id: w.style_id }}
+                    fields={{ [slots[j]]: val, style_id: styleId }}
                     selected={slots[j]}
                   />
                   <CopyButton text={val} title={'复制' + k} />
@@ -383,7 +386,7 @@ export function Viewer({
                   </button>
                 </span>
               </div>
-              {!j && w.style_name && <b>{w.style_name}</b>}
+              {!j && styleName && <b>{styleName}</b>}
               <p data-prompt-slot={val ? slots[j] : undefined}>{val || '暂未填写'}</p>
               {!j && !sample && val.trim() && (
                 <button className="link cover-action" disabled={pinning} onClick={() => void pinCover()}>
@@ -394,7 +397,7 @@ export function Viewer({
             </section>
           ))}
           <div className="prompt-actions">
-            <Collect fields={w} label="全部加入" title="全部提示词加入组装器" />
+            <Collect fields={{ ...w, style_id: styleId }} label="全部加入" title="全部提示词加入组装器" />
             <CopyButton title="复制全部提示词" label="复制全部" text={prompt} cls="subtle" />
             <button
               className="soft"

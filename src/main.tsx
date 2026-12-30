@@ -71,6 +71,8 @@ import './panels.css'
 import './albums.css'
 import './lexicon.css'
 import './history.css'
+import { OrganizeStyles, Variants } from './StyleVariants'
+import './style-variants.css'
 
 const Preferences = lazy(() => import('./Preferences').then((m) => ({ default: m.Preferences })))
 
@@ -165,6 +167,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
   const [generationDraft, setGenerationDraft] = usePref<StudioDraft>(
     `studio:${snapshot.path}:${snapshot.work_mode}`, {}
   )
+  const [organizing, organize] = useState(false)
   const [styleEditor, setStyleEditor] = useState<{ style?: Style } | null>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState(emptyFilter)
@@ -349,7 +352,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
     setAlbum(null)
     reset()
     setStyle('')
-    setGenerationDraft(d=>({...d,...fields,positive_prompt:fields.positive_prompt||d.positive_prompt}))
+    setGenerationDraft(d=>({...d,style_independent:false,...fields,positive_prompt:fields.positive_prompt||d.positive_prompt}))
     setPage(4)
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
@@ -690,6 +693,9 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
                           <span className="count">{count}</span>
                         </div>
                         <div className="tools" ref={menuRef}>
+                          {library && !snapshot.work_mode && groups.filter(s => s.id).length > 1 && groups.some(s => s.works.length) && (
+                            <button className="tool organize-tool" aria-label="整理画风" onClick={() => organize(true)}><Layers/><span>整理画风</span></button>
+                          )}
                           {canFold && (
                             <button
                               className={'tool fold-characters ' + (foldCharacters ? 'active' : '')}
@@ -836,12 +842,18 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
                       )}
                       {style && selectedStyle && (
                         <div className="style-intro">
-                          <div className="spread"><b>风格正向提示词</b><CopyButton text={selectedStyle.prompt} title="复制风格提示词" /></div>
-                          <p data-prompt-slot="style_prompt">{selectedStyle.prompt}</p>
-                          {selectedStyle.negative_prompt && <><div className="spread"><b>绑定的完整反向提示词</b><CopyButton text={selectedStyle.negative_prompt} title="复制画风反向提示词" /></div><p data-prompt-slot="negative_prompt" className="style-negative">{selectedStyle.negative_prompt}</p></>}
-                          <Collect fields={{style_id:selectedStyle.id,style_prompt:selectedStyle.prompt,negative_prompt:selectedStyle.negative_prompt}} label="加入组装器"/>
-                          <button className="primary" onClick={() => drawFrom({ style_id: selectedStyle.id || '', style_name: selectedStyle.name, style_prompt: selectedStyle.prompt, negative_prompt: selectedStyle.negative_prompt || '' })}><WandSparkles />使用此画风生图</button>
-                          {selectedStyle.id && <button className="soft" onClick={() => setStyleEditor({ style: selectedStyle })}><Plus />编辑画风预设</button>}
+                          <div className="recipe-base">
+                            <div className="recipe-heading"><SwatchBook/>基础配方</div>
+                            <div className="spread"><b>风格正向提示词</b><CopyButton text={selectedStyle.prompt} title="复制风格提示词" /></div>
+                            <p data-prompt-slot="style_prompt">{selectedStyle.prompt}</p>
+                            {selectedStyle.negative_prompt && <><div className="spread"><b>反向提示词</b><CopyButton text={selectedStyle.negative_prompt} title="复制画风反向提示词" /></div><p data-prompt-slot="negative_prompt" className="style-negative">{selectedStyle.negative_prompt}</p></>}
+                            <div className="base-actions">
+                              <Collect fields={{style_id:selectedStyle.id,style_prompt:selectedStyle.prompt,negative_prompt:selectedStyle.negative_prompt}} label="加入组装器"/>
+                              <button className="primary" onClick={() => drawFrom({ style_id: selectedStyle.id || '', style_name: selectedStyle.name, style_prompt: selectedStyle.prompt, negative_prompt: selectedStyle.negative_prompt || '' })}><WandSparkles />使用此画风生图</button>
+                              {selectedStyle.id && <button className="soft" onClick={() => setStyleEditor({ style: selectedStyle })}><Plus />编辑画风预设</button>}
+                            </div>
+                          </div>
+                          <Variants key={style} style={selectedStyle} reuse={drawFrom}/>
                         </div>
                       )}
                       {page === 0 && !picked && !toast?.undo && (
@@ -1015,7 +1027,8 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
                 edit={(w) => edit({ work: w })}
                 reuse={(w) => {
                   viewSet(null)
-                  drawFrom({ style_id: w.style_id || '', style_name: w.style_name, style_prompt: w.style_prompt, negative_prompt: w.negative_prompt, positive_prompt: '' })
+                  const group = styleLibrary.find(s => s.works.some(member => member.id === w.id))
+                  drawFrom({ style_id: group?.id || w.style_id || '', style_name: group?.name || w.style_name, style_prompt: w.style_prompt, negative_prompt: w.negative_prompt, positive_prompt: '' })
                 }}
                 trash={(id) => trash([id])}
               />
@@ -1043,6 +1056,7 @@ function Gallery({ snapshot, page, setPage, refresh, toggleMode, offline }: {
             {comparing && selected.length === 2 && (
               <Compare works={selected.map((id) => byId.get(id)!)} close={() => compare(false)} />
             )}
+            {organizing && <OrganizeStyles close={() => organize(false)}/>}
             {styleEditor && <StylePresetForm style={styleEditor.style} close={() => setStyleEditor(null)} saved={async () => { await refresh(); if (style) go(1) }} />}
             {settings && (
               <Suspense fallback={null}>

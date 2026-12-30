@@ -10,7 +10,7 @@ from .store import Store
 PROTOCOLS = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
 TOOLS = [
-    {"name": "generate_image", "description": "Generate images with Lumina's saved provider settings. Each accepted request is sent once (never automatically retried); successful bytes are saved into the Lumina gallery before returning.", "inputSchema": {"type": "object", "properties": {"prompt": {"type": "string", "description": "Subject, action and scene prompt; kept separate from the optional style preset."}, "negative_prompt": {"type": "string"}, "style_name": {"type": "string"}, "style_prompt": {"type": "string"}, "character_name": {"type": "string"}, "model": {"type": "string"}, "size": {"type": "string", "description": "WIDTHxHEIGHT or auto"}, "n": {"type": "integer", "minimum": 1, "maximum": 4}, "seed": {"type": "string"}, "steps": {"type": "integer", "minimum": 1, "maximum": 200}, "scale": {"type": "number", "minimum": 0, "maximum": 100}}, "required": ["prompt"]}},
+    {"name": "generate_image", "description": "Generate images with Lumina's saved provider settings. Each accepted request is sent once (never automatically retried); successful bytes are saved into the Lumina gallery before returning.", "inputSchema": {"type": "object", "properties": {"prompt": {"type": "string", "description": "Subject, action and scene prompt; kept separate from the optional style preset."}, "negative_prompt": {"type": "string"}, "style_id": {"type": "string"}, "style_name": {"type": "string"}, "style_prompt": {"type": "string"}, "character_name": {"type": "string"}, "model": {"type": "string"}, "size": {"type": "string", "description": "WIDTHxHEIGHT or auto"}, "n": {"type": "integer", "minimum": 1, "maximum": 4}, "seed": {"type": "string"}, "steps": {"type": "integer", "minimum": 1, "maximum": 200}, "scale": {"type": "number", "minimum": 0, "maximum": 100}}, "required": ["prompt"]}},
     {"name": "search_gallery", "description": "Search active Lumina gallery works by title, prompt, model, character or tags. Returns work IDs and local paths, not image bytes.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "character_name": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}}},
     {"name": "get_work", "description": "Read metadata and prompt fields for one Lumina work ID.", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
     {"name": "list_styles", "description": "List saved paired positive/negative style presets and styles inferred from gallery works.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}},
@@ -31,12 +31,19 @@ def _error(message):
 def _dispatch(store, catalog, name, args):
     if name == "generate_image":
         data = {"positive_prompt": str(args.get("prompt", "")), "negative_prompt": str(args.get("negative_prompt", "")), "style_name": str(args.get("style_name", "")), "style_prompt": str(args.get("style_prompt", "")), "character_name": str(args.get("character_name", "")), "model": str(args.get("model", "")), "size": str(args.get("size", "1024x1024")), "n": args.get("n", 1), "seed": str(args.get("seed", "")), "steps": args.get("steps"), "scale": args.get("scale")}
-        if data["style_name"] and not data["style_prompt"]:
-            style = next((item for item in store.styles() if item.get("name", "").casefold() == data["style_name"].casefold()), None)
-            if style:
-                data["style_prompt"] = style["prompt"]
-                if not data["negative_prompt"]:
-                    data["negative_prompt"] = style.get("negative_prompt", "")
+        style_id = str(args.get("style_id", ""))
+        if style_id or (data["style_name"] and not data["style_prompt"]):
+            matches = [s for s in store.styles() if (s["id"] == style_id if style_id else
+                       s["name"].casefold() == data["style_name"].casefold())]
+            if len(matches) > 1 or (style_id and not matches):
+                raise ValueError("请指定有效且唯一的画风 ID")
+            if matches:
+                style = matches[0]
+                data.update(style_id=style["id"], style_name=style["name"])
+                if not data["style_prompt"]:
+                    data["style_prompt"] = style["prompt"]
+                    if not data["negative_prompt"]:
+                        data["negative_prompt"] = style.get("negative_prompt", "")
         if data["character_name"]:
             character = next((item for item in store.personal_prompts(kind="character") if item["name"].casefold() == data["character_name"].casefold()), None)
             if character:
@@ -61,7 +68,7 @@ def _dispatch(store, catalog, name, args):
                 continue
             if character and character not in work.get("character_name", "").casefold():
                 continue
-            results.append({key: work.get(key) for key in ("id", "title", "character_name", "style_name", "style_prompt", "positive_prompt", "negative_prompt", "model", "seed", "tags", "created_at")})
+            results.append({key: work.get(key) for key in ("id", "title", "character_name", "style_id", "style_name", "style_prompt", "positive_prompt", "negative_prompt", "model", "seed", "tags", "created_at")})
             results[-1]["local_path"] = str(store.file(work).resolve())
             if len(results) >= limit:
                 break

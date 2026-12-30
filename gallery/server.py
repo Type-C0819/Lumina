@@ -21,6 +21,7 @@ from .characters import character_key, character_names, match_character
 from .images import MAX_BYTES, inspect_image
 from .lexicon import Lexicon, Lookup
 from .store import ROOT, Store, digest
+from .style_matching import match_style
 from .work_mode import hidden
 
 
@@ -61,7 +62,23 @@ class PersonalPromptInput(BaseModel):
     id: str = Field("", max_length=64)
 
 
+class StyleMatch(BaseModel):
+    prompt: str = Field(max_length=30000)
+    negative_prompt: str = Field("", max_length=30000)
+    compare_id: str = Field("", max_length=64)
+    exclude_id: str = Field("", max_length=64)
+
+
+class StyleOrganization(BaseModel):
+    revision: str
+    source: str = Field(max_length=64)
+    target: str = Field("", max_length=64)
+    work_ids: list[str] = Field(default_factory=list, max_length=50000)
+    name: str = Field("", max_length=120)
+
+
 class StyleInput(BaseModel):
+    separate: bool = False
     name: str = Field(max_length=120)
     prompt: str = Field(max_length=30000)
     negative_prompt: str = Field("", max_length=30000)
@@ -92,6 +109,7 @@ class GeneratorInput(BaseModel):
     profile_id: str = Field('', max_length=64)
     model: str = Field("", max_length=256)
     style_id: str = Field("", max_length=64)
+    style_independent: bool = False
     style_name: str = Field("", max_length=120)
     style_prompt: str = Field("", max_length=30000)
     positive_prompt: str = Field("", max_length=30000)
@@ -238,6 +256,18 @@ def create_app(path=None, default_demo="auto"):
     @app.post("/local/styles")
     def add_style(data: StyleInput):
         return db.save_style(data.model_dump(exclude={"id"}))
+
+    @app.post("/local/styles/match")
+    def match_recipe(data: StyleMatch):
+        return match_style(db.styles(work_mode=db.work_mode), **data.model_dump(), details=True)
+
+    @app.post("/local/styles/organize")
+    def organize_styles(data: StyleOrganization):
+        return db.organize_styles(**data.model_dump())
+
+    @app.post("/local/styles/undo/{token}")
+    def undo_styles(token: str):
+        return db.undo_styles(token)
 
     @app.post("/local/styles/cover/{work_id}")
     def set_style_cover(work_id: str):
@@ -677,7 +707,7 @@ def create_app(path=None, default_demo="auto"):
         if request.url.path.endswith("styles"):
             works = [
                 {
-                    "style_name": group["name"], "style_prompt": group["prompt"],
+                    "style_id": group["id"], "style_name": group["name"], "style_prompt": group["prompt"],
                     "negative_prompt": group.get("negative_prompt", ""),
                     "count": len(group["works"]),
                     # The bot API returns the newest match, not the gallery cover.

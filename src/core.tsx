@@ -7,6 +7,7 @@ export const blank = {
   title: '',
   character_name: '',
   style_id: '',
+  style_independent: false,
   style_name: '',
   style_prompt: '',
   positive_prompt: '',
@@ -35,10 +36,21 @@ export type Work = Fields & {
   colors: string[]
   rank?: number
 }
-export type Style = { id?: string; name: string; prompt: string; negative_prompt?: string; works: Work[] }
+export type Style = { id?: string; implicit?: boolean; independent?: boolean; name: string; prompt: string; negative_prompt?: string; works: Work[] }
 const styleTextKey = (text = '') => text.trim().replace(/\r\n?/g, '\n')
-export const styleKey = (s: Pick<Style, 'prompt' | 'negative_prompt'>) =>
+export const recipeKey = (s: Pick<Style, 'prompt' | 'negative_prompt'>) =>
   `${styleTextKey(s.prompt)}\u0000${styleTextKey(s.negative_prompt)}`
+export const styleKey = (s: Style) => s.id || recipeKey(s)
+export function recipes(style: Style) {
+  const items = new Map<string, { prompt: string; negative_prompt: string; works: Work[] }>()
+  for (const work of style.works) {
+    const recipe = { prompt: work.style_prompt, negative_prompt: work.negative_prompt }
+    const key = recipeKey(recipe)
+    if (!items.has(key)) items.set(key, { ...recipe, works: [] })
+    items.get(key)!.works.push(work)
+  }
+  return items
+}
 export type Snapshot = {
   work_mode: boolean
   works: Work[]
@@ -96,8 +108,8 @@ export function groupStyles(works: Work[]) {
     const prompt = w.style_prompt.trim()
     const negative_prompt = w.negative_prompt.trim()
     if (!prompt) continue
-    const key = styleKey({ prompt, negative_prompt })
-    if (!groups.has(key)) groups.set(key, { name: w.style_name || w.title, prompt, negative_prompt, works: [] })
+    const key = w.style_id || (w.style_independent ? w.id : recipeKey({ prompt, negative_prompt }))
+    if (!groups.has(key)) groups.set(key, { id: w.style_id, name: w.style_name || w.title, prompt, negative_prompt, works: [] })
     const group = groups.get(key)!
     if ((!group.name || group.name === group.works[0]?.title) && w.style_name) group.name = w.style_name
     group.works.push(w)

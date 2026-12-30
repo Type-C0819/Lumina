@@ -1,4 +1,6 @@
+import { StyleBinding, useStyleSuggestion } from './StyleVariants'
 import { Select } from './Select'
+import { StudioOutput } from './StudioOutput'
 import { merged, Collect, type Slot, type Prompts } from './assembly'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import './studio.css'
@@ -82,7 +84,7 @@ export function StylePresetForm({
 }: {
   style?: Style
   close: () => void
-  saved: () => void | Promise<void>
+  saved: (item?: Style) => void | Promise<void>
 }) {
   const { notify } = useGallery()
   const [name, setName] = useState(style?.name || '')
@@ -109,13 +111,13 @@ export function StylePresetForm({
     if (busy) return
     setBusy(true)
     try {
-      await api(
+      const item = await api<Style>(
         style?.id ? `styles/${style.id}` : 'styles',
-        { name: name.trim() || suggestStyleName(prompt), prompt, negative_prompt: negative },
+        { name: name.trim() || suggestStyleName(prompt), prompt, negative_prompt: negative, separate: !!style && !style.id },
         style?.id ? 'PUT' : 'POST'
       )
       notify(style?.id ? '画风已更新' : '画风已保存')
-      await saved()
+      await saved(item)
       close()
     } catch (error) {
       notify(error instanceof Error ? error.message : '画风保存失败')
@@ -124,10 +126,10 @@ export function StylePresetForm({
     }
   }
   return (
-    <Modal cls="style-editor" label={style ? '编辑画风' : '新增画风'} close={close}>
+    <Modal cls="style-editor" label={style?.id ? '编辑画风' : style ? '另存为新画风' : '新增画风'} close={close}>
       <form className="style-form" onSubmit={(e) => void submit(e)}>
         <div className="spread">
-          <h2>{style ? '编辑画风' : '新增画风'}</h2>
+          <h2>{style?.id ? '编辑画风' : style ? '另存为新画风' : '新增画风'}</h2>
           <button className="icon" type="button" onClick={close}>
             <X />
           </button>
@@ -193,7 +195,7 @@ export function StylePresetForm({
           <button className="primary" disabled={busy}>
             {busy ? '保存中…' : '保存画风'}
           </button>
-          {style?.id && (
+          {style?.id && !style.implicit && (
             <button type="button" className="red" disabled={busy} onClick={() => void remove()}>
               <Trash2 />
               删除预设
@@ -233,7 +235,8 @@ export function Generator({
   setDraft: (v: StudioDraft | ((old: StudioDraft) => StudioDraft)) => void
   edit: (draft: EditorDraft) => void
 }) {
-  const { notify } = useGallery()
+  const { notify, refresh } = useGallery()
+  const [savingStyle, saveStyle] = useState(false)
   const [historyOpen, setHistoryOpen] = useState<string | null>(null)
   const [single, solo] = useState(draft.review?.single ?? false),
     [zoom, magnify] = useState(1)
@@ -267,6 +270,7 @@ export function Generator({
     return [(draft[field] ?? fallback) as T, change] as const
   }
   const [styleId, setStyleId] = bind('style_id', ''),
+    [independent, setIndependent] = bind('style_independent', false),
     [styleName, setStyleName] = bind('style_name', ''),
     [stylePrompt, setStylePrompt] = bind('style_prompt', ''),
     [positive, setPositive] = bind('positive_prompt', ''),
@@ -394,14 +398,13 @@ export function Generator({
       .catch(() => {})
   }, [])
   const styles = useMemo(() => {
-    const byPair = new Map<string, Style>()
+    const byId = new Map<string, Style>()
     for (const item of snapshot.styles || []) {
       if (!item.prompt.trim()) continue
       const key = styleKey(item)
-      const current = byPair.get(key)
-      if (!current || (!current.id && item.id)) byPair.set(key, item)
+      byId.set(key, item)
     }
-    return [...byPair.values()].sort(
+    return [...byId.values()].sort(
       (a, b) => a.name.localeCompare(b.name, 'zh-CN') || a.prompt.localeCompare(b.prompt)
     )
   }, [snapshot.styles])
@@ -482,6 +485,7 @@ export function Generator({
         profile_id: config.active,
         model,
         style_id: styles[selectedStyleId]?.id || '',
+        style_independent: independent,
         style_name: styles[selectedStyleId]?.name || styleName,
         style_prompt: stylePrompt,
         positive_prompt: positive,
@@ -576,6 +580,7 @@ export function Generator({
   }
   function chooseStyle(value: string) {
     const style = styles.find((item, index) => (item.id || `style-${index}`) === value)
+    setIndependent(false)
     setStyleId(style?.id || '')
     if (!style) {
       setStyleName('')
@@ -614,12 +619,8 @@ export function Generator({
       return meta.params
     }
   })()
-  const selectedKey = styleKey({ prompt: stylePrompt, negative_prompt: negative })
-  const bound = styleId && stylePrompt.trim() ? styles.findIndex((item) => item.id === styleId) : -1
-  const selectedStyleId =
-    bound >= 0
-      ? bound
-      : styles.findIndex((item) => item.name === styleName && styleKey(item) === selectedKey)
+  const selectedStyleId = styleId && !independent ? styles.findIndex(item => item.id === styleId) : -1
+  const suggestion = useStyleSuggestion(draft, styles[selectedStyleId])
   const selectedStyleValue =
     selectedStyleId >= 0 ? styles[selectedStyleId].id || `style-${selectedStyleId}` : ''
   const selectedCount = previews.filter((item) => item.selected).length
@@ -676,7 +677,7 @@ export function Generator({
             <SearchPicker
               label="绑定画风"
               value={selectedStyleValue}
-              valueLabel={styles[selectedStyleId]?.name || styleName || '选择画风预设'}
+              valueLabel={styles[selectedStyleId]?.name || '选择画风预设'}
               options={styleOptions}
               emptyLabel="不使用画风"
               placeholder="搜索画风名称或提示词…"
@@ -700,6 +701,17 @@ export function Generator({
               onChange={chooseCharacter}
             />
           </div>
+          <StyleBinding key={styleId} style={styles[selectedStyleId]} suggestion={suggestion} fields={draft}
+            patch={patch => setDraft(d => ({...d,...patch}))} saveAs={() => saveStyle(true)}/>
+          {savingStyle && <StylePresetForm
+            style={{ name: (styleName.slice(0, 114) || '新画风') + ' · 变体', prompt: stylePrompt, negative_prompt: negative, works: [] }}
+            close={() => saveStyle(false)}
+            saved={async item => {
+              if (!item) return
+              await refresh()
+              setDraft(d => ({...d, style_id:item.id, style_independent:false, style_name:item.name, style_prompt:item.prompt, negative_prompt:item.negative_prompt}))
+            }}
+          />}
           <div className="studio-prompt-stack">
             <PromptArea
               slot="style_prompt"
@@ -708,10 +720,7 @@ export function Generator({
               value={stylePrompt}
               onChange={(value) => {
                 setStylePrompt(value)
-                if (!value.trim()) {
-                  setStyleName('')
-                  setStyleId('')
-                }
+                if (!value.trim() && !styleId) setStyleName('')
               }}
               restore={() => {
                 setStyleId(styleId)
@@ -785,38 +794,13 @@ export function Generator({
                 />
               </label>
             )}
-            <div className="studio-output">
-              <label>
-                画面比例
-                <Select
-                  label="画面比例"
-                  value={size}
-                  onChange={setSize}
-                  options={Object.entries({
-                    '1024x1024': '1:1',
-                    '832x1216': '2:3',
-                    '1216x832': '3:2',
-                    '768x1344': '9:16',
-                    '1344x768': '16:9',
-                    auto: '自动',
-                  }).map(([value, ratio]) => ({
-                    value,
-                    label: value === 'auto' ? ratio : `${ratio}　${value.replace('x', ' × ')}`,
-                    disabled: protocol === 'novelai' && value === 'auto',
-                  }))}
-                />
-              </label>
-              <div>
-                候选张数
-                <div>
-                  {[1, 2, 3, 4].map((n) => (
-                    <button aria-pressed={count === n} onClick={() => setCount(n)} key={n}>
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <StudioOutput
+              size={size}
+              setSize={setSize}
+              allowAuto={protocol === 'openai'}
+              count={count}
+              setCount={setCount}
+            />
             {advanced && (
               <div className="studio-advanced-fields">
                 <label>
@@ -1054,6 +1038,7 @@ export function Generator({
               return
             }
 
+            setIndependent(!!fields.style_independent)
             setStyleId(fields.style_id || '')
             setStyleName(fields.style_name || '')
             setStylePrompt(fields.style_prompt || '')

@@ -9,7 +9,7 @@ export const titles: Record<Slot, string> = {
   positive_prompt: '主体正向词',
   negative_prompt: '反向词',
 }
-export type Prompts = Partial<Pick<Fields, Slot | 'style_id'>>
+export type Prompts = Partial<Pick<Fields, Slot | 'style_id' | 'style_independent'>>
 export type Piece = {
   uid: string
   title: string
@@ -93,6 +93,7 @@ export function merged(current: Prompts, incoming: Prompts) {
     if (incoming[slot]?.trim()) patch[slot] = text
   }
   if (patch.style_prompt && incoming.style_id !== undefined) {
+    patch.style_independent = false
     patch.style_id = current.style_id && current.style_id !== incoming.style_id ? '' : incoming.style_id
   }
   return patch

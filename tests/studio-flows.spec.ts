@@ -161,7 +161,7 @@ test('配置多个中转服务：测试草稿不切换，模型搜索、保存�
   expect(tested).toBe(1)
 })
 
-test('画面比例菜单跳过禁用项、快捷键隔离、窄屏与历史开关', async ({ page }) => {
+test('画布浮层展示 13 种尺寸，支持预览、翻转、键盘、快捷键隔离及窄屏', async ({ page }) => {
   await page.route('**/local/generator/config', (route) =>
     route.fulfill({
       json: {
@@ -176,20 +176,43 @@ test('画面比例菜单跳过禁用项、快捷键隔离、窄屏与历史开�
   await page.goto('/')
   await btn(page, '生图工坊').click()
   await expect(page.locator('.studio-service-chip')).toContainText('mock')
-  const size = page.getByRole('combobox', { name: '画面比例' })
+  const size = page.getByRole('combobox', { name: '画布尺寸' })
+  const menu = page.getByRole('listbox', { name: '画布尺寸' })
+  const flip = btn(page, '横竖互换')
+  await expect(flip).toBeDisabled()
   await size.press('Space')
-  await expect(page.getByRole('option', { name: '自动' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(menu).toHaveAttribute('data-side', 'top')
+  await expect(menu.getByRole('option', { name: '自动' })).not.toBeAttached()
+  const tiles = menu.getByRole('option')
+  await expect(tiles).toHaveCount(13)
+  const labels = await tiles.evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label')))
+  expect(new Set(labels).size).toBe(13)
+  for (const label of labels) {
+    const [, w, h] = label!.match(/(\d+) × (\d+)$/)!.map(Number)
+    expect((w % 64) + (h % 64)).toBe(0)
+    expect(w * h).toBeLessThanOrEqual(1024 * 1024)
+  }
+  const portrait = menu.getByRole('option', { name: '3:4 896 × 1152' })
+  await portrait.hover()
+  await expect(menu.locator('.canvas-detail')).toContainText('896 × 1152')
+  await expect(size).toContainText('1024 × 1024')
   await shot(page, 'size-select')
-  await page.getByRole('option', { name: '自动' }).click({ force: true })
-  await expect(size).toHaveAttribute('aria-expanded', 'true')
+  await portrait.click()
+  await expect(menu).not.toBeAttached()
+  await expect(size).toContainText('896 × 1152')
+  await flip.click()
+  await expect(size).toContainText('4:3')
+  await expect(size).toContainText('1152 × 896')
+  await shot(page, 'size-closed')
   await size.press('End')
   await size.press('ArrowDown')
   await size.press('Enter')
-  await expect(size).toContainText('16:9')
+  await expect(size).toContainText('1728 × 576')
   await size.press('ArrowUp')
   await size.press('ArrowUp')
+  await size.press('ArrowLeft')
   await size.press('Enter')
-  await expect(size).toContainText('9:16')
+  await expect(size).toContainText('640 × 1472')
   await btn(page, '提示词组装器').click()
   await size.click()
   await size.press('Escape')
@@ -201,6 +224,19 @@ test('画面比例菜单跳过禁用项、快捷键隔离、窄屏与历史开�
   await page.locator('.studio-preview-heading').click()
   await expect(size).toHaveAttribute('aria-expanded', 'false')
   await page.setViewportSize({ width: 320, height: 660 })
+  await size.click()
+  await expect(menu).toBeInViewport({ ratio: 0.99 })
+  expect(await menu.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await shot(page, 'size-narrow')
+  await menu.getByRole('option', { name: '21:9 1472 × 640' }).click()
+  await expect(size).toContainText('1472 × 640')
+  for (const width of [1240, 1024, 390, 350, 320]) {
+    await page.setViewportSize({ width, height: 660 })
+    expect(
+      await size.locator('.canvas-caption').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      `width: ${width}`
+    ).toBe(true)
+  }
   await btn(page, '展开历史').click()
   await expect(page.locator('.filmstrip')).toBeVisible()
   const filter = page.getByRole('combobox', { name: '筛选生图历史' })
@@ -212,4 +248,58 @@ test('画面比例菜单跳过禁用项、快捷键隔离、窄屏与历史开�
   await btn(page, '收起历史').click()
   await expect(page.locator('.filmstrip')).toBeHidden()
   expect(await page.locator('.reel').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
+
+test('兼容服务保留自动，切换到 NovelAI 后回到方图；选择尺寸不会触发生图', async ({ page }) => {
+  let protocol = 'openai'
+  const requests: string[] = []
+  await page.route('**/local/generator/config', (route) =>
+    route.fulfill({
+      json: { protocol, base_url: 'https://images.example', model: protocol, api_key_configured: true },
+    })
+  )
+  await page.route('**/local/generator/generate', (route) => {
+    requests.push(route.request().postDataJSON().size)
+    return route.fulfill({ status: 422, json: { detail: '只检查本地请求' } })
+  })
+  await page.goto('/')
+  await btn(page, '生图工坊').click()
+  const size = page.getByRole('combobox', { name: '画布尺寸' })
+  await expect(page.locator('.studio-service-chip')).toContainText('openai')
+  await size.click()
+  await page.getByRole('option', { name: '自动' }).click()
+  await expect(size).toContainText('自动')
+  await expect(btn(page, '横竖互换')).toBeDisabled()
+  await btn(page, '作品画廊').click()
+  protocol = 'novelai'
+  await btn(page, '生图工坊').click()
+  await expect(page.locator('.studio-service-chip')).toContainText('novelai')
+  await expect(size).toContainText('1024 × 1024')
+  await page.getByLabel('主体正向词', { exact: true }).fill('portrait')
+  await size.click()
+  await page.getByRole('option', { name: '1:2 704 × 1408' }).click()
+  await btn(page, '横竖互换').click()
+  expect(requests).toEqual([])
+  await btn(page, '开始生成候选图').click()
+  await expect.poll(() => requests).toEqual(['1408x704'])
+})
+
+test.describe('窄屏触控画布', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 740 } })
+  test('横竖图分行显示，点击直接选中并收起', async ({ page }) => {
+    await page.goto('/')
+    await btn(page, '生图工坊').tap()
+    const size = page.getByRole('combobox', { name: '画布尺寸' })
+    await size.evaluate((node) => node.scrollIntoView({ block: 'end' }))
+    await size.tap()
+    const menu = page.getByRole('listbox', { name: '画布尺寸' })
+    await expect(menu).toBeInViewport({ ratio: 0.99 })
+    expect(await menu.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+    await shot(page, 'size-touch')
+    await menu.getByRole('option', { name: '3:1 1728 × 576' }).tap()
+    await expect(size).toContainText('1728 × 576')
+    await expect(menu).not.toBeAttached()
+    await btn(page, '横竖互换').tap()
+    await expect(size).toContainText('576 × 1728')
+  })
 })

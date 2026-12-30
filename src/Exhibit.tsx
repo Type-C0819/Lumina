@@ -12,7 +12,7 @@ import {
   Sparkles,
   ArrowRight,
 } from 'lucide-react'
-import { characterOf, image, styleKey, type Work, type Style, useGallery, CopyButton, CopyImageButton, Like } from './core'
+import { characterOf, image, styleKey, recipes, type Work, type Style, useGallery, CopyButton, CopyImageButton, Like } from './core'
 
 export function Spotlight({
   works,
@@ -319,6 +319,7 @@ export function Styles({
               <b>{s.name}</b>
               <ArrowRight />
             </button>
+            <div className="recipe-count">{s.works.length} 幅作品 · {recipes(s).size} 种配方{s.independent && ' · 独立'}</div>
             <p data-prompt-slot="style_prompt">{s.prompt}</p>
             {s.negative_prompt && <p className="style-negative">反向：<span data-prompt-slot="negative_prompt">{s.negative_prompt}</span></p>}
             <footer>
