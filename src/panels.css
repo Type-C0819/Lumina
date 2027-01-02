@@ -739,6 +739,27 @@
 .pref-content .warning {
   color: #fed19d;
 }
+.download-folder h3 button {
+  color: var(--lav);
+  font-size: 13px;
+  gap: 5px;
+}
+.download-folder h3 svg {
+  width: 14px;
+  height: 14px;
+}
+.download-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 11px 0 8px;
+}
+.download-path input {
+  flex: 1 1 220px;
+}
+.download-folder small {
+  line-height: 1.6;
+}
 .toggle {
   width: 100%;
   border-bottom: 1px solid var(--border);

@@ -100,7 +100,7 @@ def _lookup(db, key):
     return json.loads(row[0])
 
 
-def file(store, key, thumb=False):
+def media(store, key, thumb=False):
     with store.session() as db:
         item = next(_visible(db, key), None)
         if not item:
@@ -108,7 +108,11 @@ def file(store, key, thumb=False):
         path = _path(store, item, thumb)
     if not path.is_file():
         raise HTTPException(404, "生图历史文件未找到")
-    return path
+    return path, item
+
+
+def file(store, key, thumb=False):
+    return media(store, key, thumb)[0]
 
 
 def remove(store, key):

@@ -53,6 +53,7 @@ export function recipes(style: Style) {
 }
 export type Snapshot = {
   work_mode: boolean
+  download_dir: string
   works: Work[]
   demo: 'auto' | 'show' | 'hide'
   revision: string
@@ -285,11 +286,56 @@ export function CopyImageButton({ src, cls = '' }: { src: string; cls?: string }
   )
 }
 
-export function ImageActions({ src, filename }: { src: string; filename: string }) {
+type ImageTarget =
+  | { kind: 'work' | 'history'; id: string }
+  | { kind: 'preview'; id: string; index: number }
+
+type DownloadProps = { src: string; target: ImageTarget; filename?: string }
+
+export function DownloadImageButton({ src, target, filename }: DownloadProps) {
+  const { snapshot, notify } = useGallery()
+  const [busy, setBusy] = useState(false)
+  const label = filename ? '保存到本地' : '下载原图'
+  if (!snapshot.download_dir) {
+    return (
+      <a className="icon" href={src} download={filename ?? true} title={label} aria-label={label}>
+        <Download />
+      </a>
+    )
+  }
+  async function save() {
+    setBusy(true)
+    try {
+      const { name } = await api<{ name: string }>('save-image', target)
+      notify(`图片已保存：${name}`)
+    } catch (error) {
+      notify(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <button
+      className="icon"
+      type="button"
+      title={`${label} · ${snapshot.download_dir}`}
+      aria-label={label}
+      disabled={busy}
+      onClick={(e) => {
+        e.stopPropagation()
+        void save()
+      }}
+    >
+      {busy ? <LoaderCircle className="spin" /> : <Download />}
+    </button>
+  )
+}
+
+export function ImageActions(props: DownloadProps) {
   return (
     <span className="image-actions">
-      <CopyImageButton src={src} />
-      <a className="icon" href={src} download={filename} title="保存到本地" aria-label="保存到本地"><Download /></a>
+      <CopyImageButton src={props.src} />
+      <DownloadImageButton {...props} />
     </span>
   )
 }

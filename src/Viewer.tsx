@@ -4,7 +4,6 @@ import { motion } from 'motion/react'
 import {
   ChevronLeft,
   ChevronRight,
-  Download,
   Layers,
   Image as CoverIcon,
   Plus,
@@ -27,6 +26,7 @@ import {
   Confirm,
   CopyButton,
   CopyImageButton,
+  DownloadImageButton,
   date,
   image,
   Like,
@@ -249,15 +249,7 @@ export function Viewer({
             </button>
           )}
           <CopyImageButton src={image(w, 'original')} />
-          <a
-            className="icon"
-            href={image(w, 'download')}
-            download
-            title="下载原图"
-            aria-label="下载原图"
-          >
-            <Download />
-          </a>
+          <DownloadImageButton src={image(w, 'download')} target={{ kind: 'work', id: w.id }} />
           <button
             className="icon"
             aria-label={focus ? '显示信息' : '沉浸看图'}

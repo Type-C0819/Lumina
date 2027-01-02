@@ -1016,6 +1016,7 @@ main {
   font-size: 14px;
   max-width: 90vw;
   white-space: normal;
+  overflow-wrap: anywhere;
   border-radius: 12px;
   overflow-wrap: anywhere;
   color: #f9f8ff;

@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import generator, history, prompt_split
 from .characters import character_key, character_names, match_character
+from .image_downloads import save_original, validate_directory
 from .images import MAX_BYTES, inspect_image
 from .lexicon import Lexicon, Lookup
 from .store import ROOT, Store, digest
@@ -30,6 +31,16 @@ class Change(BaseModel):
     action: Literal["edit", "tag", "trash", "restore", "purge"] = "edit"
     fields: dict = Field(default_factory=dict)
     character_auto: bool = True
+
+
+class DownloadDirectory(BaseModel):
+    path: str = Field(max_length=4096)
+
+
+class ImageDownload(BaseModel):
+    kind: Literal["work", "history", "preview"]
+    id: str = Field(min_length=1, max_length=64)
+    index: int | None = Field(None, ge=0, le=3)
 
 
 class CharacterInput(BaseModel):
@@ -422,13 +433,16 @@ def create_app(path=None, default_demo="auto"):
         with pending_lock:
             return require_preview(preview_id)["metadata"]
 
-    @app.get("/local/image/generator-preview/{preview_id}/{index}")
-    def generator_preview_image(preview_id: str, index: int):
+    def preview_bytes(preview_id, index):
         with pending_lock:
             entry = require_preview(preview_id)
-            if index < 0 or index >= len(entry["images"]):
+            if index is None or index < 0 or index >= len(entry["images"]):
                 raise HTTPException(404, "候选图不存在")
-            raw = entry["images"][index]["raw"]
+            return entry["images"][index]["raw"]
+
+    @app.get("/local/image/generator-preview/{preview_id}/{index}")
+    def generator_preview_image(preview_id: str, index: int):
+        raw = preview_bytes(preview_id, index)
         ext = generator.image_ext(raw)
         mime = "image/jpeg" if ext == "jpg" else "image/" + ext
         return Response(raw, media_type=mime, headers={"Cache-Control": "no-store"})
@@ -592,6 +606,33 @@ def create_app(path=None, default_demo="auto"):
     def demo(mode: Literal["auto", "show", "hide"]):
         db.set("demo", mode)
         return {"ok": True}
+
+    @app.post("/local/download-dir")
+    def download_directory(data: DownloadDirectory):
+        directory = validate_directory(data.path)
+        db.set("download_dir", directory)
+        return {"path": directory}
+
+    @app.post("/local/save-image")
+    def save_image(data: ImageDownload):
+        # Resolve the image again under current work-mode rules. The page never
+        # supplies a filename, extension, URL, or destination for this operation.
+        if data.kind == "preview":
+            source = preview_bytes(data.id, data.index)
+            name = f"Lumina-{data.id[:8]}-{data.index + 1}.{generator.image_ext(source)}"
+        elif data.kind == "history":
+            source, item = history.media(db, data.id)
+            if item["work_id"]:
+                name = db.download_name(db.one(item["work_id"], check_work_mode=True))
+            else:
+                name = f"Lumina-{item['id'][:8]}.{item['ext']}"
+        else:
+            work = db.one(data.id, check_work_mode=True)
+            source = db.file(work)
+            if not source.is_file():
+                raise HTTPException(404, "未找到对应图片文件")
+            name = db.download_name(work)
+        return {"name": save_original(db.setting("download_dir"), name, source)}
 
     @app.post("/local/bot/{action}")
     def token(action: Literal["rotate", "disable"]):

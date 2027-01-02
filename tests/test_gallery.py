@@ -51,6 +51,50 @@ class GalleryTest(unittest.TestCase):
     def state(self):
         return self.client.get("/local/snapshot", headers=UI).json()
 
+    def test_image_download_directory_persists_and_reset_restores_normal_downloads(self):
+        work = self.add(title="山间月色").json()
+        image = {"kind": "work", "id": work["id"]}
+        self.assertEqual(self.state()["download_dir"], "")
+        self.assertEqual(self.local("save-image", json=image).status_code, 409)
+        folder = Path(self.directory.name).resolve() / "原图 导出"
+        folder.mkdir()
+        setting = {"path": f'"{folder}"'}
+        self.assertEqual(self.client.post("/local/download-dir", json=setting).status_code, 403)
+        self.assertEqual(self.local("download-dir", json=setting).json()["path"], str(folder))
+        self.assertEqual(list(folder.iterdir()), [])
+        for path in ("relative", str(folder / "missing"), str(folder.parent / "gallery.sqlite3")):
+            self.assertEqual(self.local("download-dir", json={"path": path}).status_code, 422)
+        with TestClient(create_app(self.directory.name)) as other:
+            self.assertEqual(other.get("/local/snapshot", headers=UI).json()["download_dir"], str(folder))
+            self.assertEqual(other.post("/local/save-image", json=image).status_code, 403)
+            for name in ("山间月色.png", "山间月色 (1).png"):
+                response = other.post("/local/save-image", headers=UI, json=image)
+                self.assertEqual(response.json(), {"name": name})
+                self.assertEqual((folder / name).read_bytes(), self.raw)
+        self.assertEqual(self.local("download-dir", json={"path": ""}).status_code, 200)
+        self.assertEqual(self.state()["download_dir"], "")
+        self.assertEqual(self.local("save-image", json=image).status_code, 409)
+        self.assertEqual(self.client.get(f"/local/image/{work['id']}/download").content, self.raw)
+
+    def test_image_download_handles_unsafe_titles_visibility_and_unavailable_folder(self):
+        folder = Path(self.directory.name) / "downloads"
+        folder.mkdir()
+        self.local("download-dir", json={"path": str(folder)})
+        work = self.add(title="../CON", tags="NSFW").json()
+        image = {"kind": "work", "id": work["id"]}
+        self.local("work-mode/on")
+        self.assertEqual(self.local("save-image", json=image).status_code, 404)
+        self.assertEqual(list(folder.iterdir()), [])
+        self.local("work-mode/off")
+        existing = folder / "_CON.png"
+        existing.write_bytes(b"keep")
+        self.assertEqual(self.local("save-image", json=image).json()["name"], "_CON (1).png")
+        self.assertEqual(existing.read_bytes(), b"keep")
+        self.assertEqual((folder / "_CON (1).png").read_bytes(), self.raw)
+        folder.rename(folder.with_name("renamed"))
+        self.assertEqual(self.local("save-image", json=image).status_code, 507)
+        self.assertFalse(folder.exists())
+
     def test_work_mode_persists_filters_local_views_and_restores_originals(self):
         safe = self.add(title="海边", negative_prompt="NSFW, nude", style_prompt="ink").json()
         private = self.add(picture(index="1"), title="夜色", tags="ＮＳＦＷ", favorite=True,

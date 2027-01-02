@@ -632,6 +632,7 @@ export function Generator({
   const previewActions = focusedPreview && (
     <ImageActions
       src={`/local/image/generator-preview/${previewId}/${focusedPreview.index}`}
+      target={{ kind: 'preview', id: previewId, index: focusedPreview.index }}
       filename={`Lumina-${previewId.slice(0, 8)}-${focusedPreview.index + 1}.${focusedPreview.ext || 'png'}`}
     />
   )

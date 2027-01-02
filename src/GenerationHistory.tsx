@@ -118,6 +118,7 @@ export function GenerationHistory({
   const actions = current && (
     <ImageActions
       src={url(current, 'original')}
+      target={{ kind: activeTab === 'saved' ? 'work' : 'history', id: current.id }}
       filename={`${titles.get(current.work_id || '') || 'Lumina-' + current.id.slice(0, 8)}.${current.ext}`}
     />
   )

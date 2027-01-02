@@ -91,6 +91,7 @@ const unique = (values: string[]) => [...new Set(values.filter(Boolean))]
 function App() {
   const [snapshot, setSnap] = useState<Snapshot>({
     work_mode: false,
+    download_dir: '',
     works: [],
     path: '',
     revision: '',

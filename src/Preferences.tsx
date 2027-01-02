@@ -1,7 +1,7 @@
-import { desktop, desktopAction } from './desktop'
+import { desktop, desktopAction, onDownloadFolderChosen } from './desktop'
 import { Select } from './Select'
 import { orbDefaults, useAssembly } from './assembly'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Archive,
   ArrowUpFromLine,
@@ -92,6 +92,9 @@ export function Preferences({
   const [confirm, ask] = useState<{ text: string; ok: string; run: () => void } | null>(null)
   const [token, show] = useState('')
   const [busy, setBusy] = useState(false)
+  const [folderDraft, setFolderDraft] = useState<string>()
+  const folder = folderDraft ?? snapshot.download_dir
+  useEffect(() => onDownloadFolderChosen(setFolderDraft), [])
   const [mcpInfo, setMcpInfo] = useState<{ command: string; args: string[]; cwd: string } | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const mine = snapshot.works.filter((w) => w.source !== 'demo' && !w.deleted_at)
@@ -121,6 +124,14 @@ export function Preferences({
     } finally {
       setBusy(false)
     }
+  }
+  function saveFolder(path: string) {
+    void task(async () => {
+      const saved = await api<{ path: string }>('download-dir', { path })
+      await refresh()
+      setFolderDraft(undefined)
+      notify(saved.path ? '已保存图片下载目录' : '已恢复默认下载方式')
+    })
   }
   function purge(ids: string[]) {
     ask({
@@ -236,6 +247,49 @@ export function Preferences({
                 set={setPlay}
               />
               <Toggle title="减少动效" desc="简化过渡效果并停止自动轮播。" on={quiet} set={setQuiet} />
+              <form
+                className="download-folder"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!busy && folder !== snapshot.download_dir) saveFolder(folder)
+                }}
+              >
+                <h3 className="spread">
+                  <label htmlFor="download-dir">图片下载目录</label>
+                  {snapshot.download_dir && (
+                    <button type="button" disabled={busy} onClick={() => saveFolder('')}>
+                      <RotateCcw />恢复默认
+                    </button>
+                  )}
+                </h3>
+                <div className="download-path">
+                  <input
+                    id="download-dir"
+                    placeholder={desktop ? '未设置，每次下载时选择位置' : '未设置，使用浏览器下载设置'}
+                    value={folder}
+                    title={folder}
+                    maxLength={4096}
+                    disabled={busy}
+                    spellCheck={false}
+                    onChange={(e) => setFolderDraft(e.target.value)}
+                  />
+                  {desktop && (
+                    <button
+                      type="button"
+                      className="subtle"
+                      disabled={busy}
+                      onClick={() => desktopAction('choose-download-folder')}
+                    >
+                      <FolderOpen />
+                      选择文件夹
+                    </button>
+                  )}
+                  <button className="primary" disabled={busy || folder === snapshot.download_dir}>
+                    保存路径
+                  </button>
+                </div>
+                <small>填写本机已有文件夹的完整路径。画廊、工坊和生图历史的原图将直接保存到这里。</small>
+              </form>
               <h3>内置示例</h3>
               <p>仅供体验，不会进入个人备份或机器人接口。自动模式会在添加第一幅作品后隐藏示例。</p>
               <div className="segments">

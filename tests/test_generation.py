@@ -420,6 +420,34 @@ class PersonalAssetsTest(unittest.TestCase):
         self.assertEqual(self.client.get("/local/generator/status", headers=UI).json()["state"], "ready")
         self.assertEqual(self.client.get(f"/local/image/generator-history/{key}/original").content, raw)
 
+    def test_download_preview_and_history_use_original_bytes_and_check_current_visibility(self):
+        folder = Path(self.temp.name) / "图片"
+        folder.mkdir()
+        self.store.set("download_dir", str(folder))
+        raw = png()
+        preview = {"images": [{"raw": raw}], "metadata": {"positive_prompt": "ink"}}
+        with patch("gallery.generator.generate", return_value=preview):
+            batch = self.client.post("/local/generator/generate", headers=UI, json={"positive_prompt": "ink"}).json()
+        ticket = batch["preview_id"]
+        key = batch["previews"][0]["history_id"]
+        targets = [
+            ({"kind": "preview", "id": ticket, "index": 0}, f"Lumina-{ticket[:8]}-1.png"),
+            ({"kind": "history", "id": key}, f"Lumina-{key[:8]}.png"),
+        ]
+        for target, name in targets:
+            result = self.client.post("/local/save-image", headers=UI, json=target)
+            self.assertEqual(result.json(), {"name": name})
+            self.assertEqual((folder / name).read_bytes(), raw)
+        self.assertEqual(self.store.snapshot()["works"], [])
+        self.store.add(raw, "test.png", {"title": "水墨", "tags": ["nsfw"]}, "generated")
+        self.client.post("/local/work-mode/on", headers=UI)
+        for target, _ in targets:
+            self.assertEqual(self.client.post("/local/save-image", headers=UI, json=target).status_code, 404)
+        self.client.post("/local/work-mode/off", headers=UI)
+        self.client.delete(f"/local/generator/previews/{ticket}", headers=UI)
+        self.assertEqual(self.client.post("/local/save-image", headers=UI, json=targets[0][0]).status_code, 404)
+        self.assertEqual(self.client.post("/local/save-image", headers=UI, json=targets[1][0]).json()["name"], "水墨.png")
+
     def test_history_survives_service_restart_and_is_independent_from_gallery(self):
         raw = png()
         preview = {"images": [{"raw": raw, "seed": 0}], "metadata": {"positive_prompt": "original", "style_prompt": "ink"}}

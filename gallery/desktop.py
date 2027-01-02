@@ -202,6 +202,18 @@ def close_dialog(owner):
     return dialog
 
 
+def pick_download_folder(owner):
+    import System.Windows.Forms as forms
+
+    dialog = forms.FolderBrowserDialog()
+    try:
+        dialog.Description = "选择图片下载目录"
+        if dialog.ShowDialog(owner) == forms.DialogResult.OK:
+            return str(dialog.SelectedPath)
+    finally:
+        dialog.Dispose()
+
+
 def create_shortcut(folder, executable):
     """Use the Windows shell, without a script file or a shell command."""
     from System import Activator, Array, Object, Type
@@ -348,6 +360,15 @@ def setup_form(form, data, prepare_exit, path, url, activated, errors):
     def open_browser(*_):
         webbrowser.open(url)
 
+    def choose_download_folder():
+        try:
+            folder = pick_download_folder(form)
+            core = form.webview.CoreWebView2
+            if folder and str(core.Source) == url + "#desktop":
+                core.PostWebMessageAsJson(json.dumps({"downloadFolder": folder}))
+        except SystemError:
+            forms.MessageBox.Show(form, "无法打开文件夹选择器，请手动输入路径。", TITLE)
+
     def shortcut():
         from System import Environment
 
@@ -376,6 +397,9 @@ def setup_form(form, data, prepare_exit, path, url, activated, errors):
                 open_browser()
             elif command == "lumina:folder":
                 os.startfile(data)
+            elif command == "lumina:choose-download-folder":
+                # Leave the WebView2 callback before entering a modal message loop.
+                form.BeginInvoke(forms.MethodInvoker(choose_download_folder))
             elif command == "lumina:tray":
                 if not form.is_fullscreen:
                     save()
